@@ -28,3 +28,6 @@ src/paraglide/
 project.inlang/cache/
 project.inlang/.gitignore
 project.inlang/README.md
+
+# Claude Code local settings (personal permissions, never commit)
+.claude/settings.local.json
