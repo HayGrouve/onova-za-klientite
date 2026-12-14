@@ -1,2 +1,5 @@
+# The start page is public. Every other page is the signed-in app, which a
+# crawler only sees as a redirect to sign-in.
 User-agent: *
+Allow: /$
 Disallow: /
