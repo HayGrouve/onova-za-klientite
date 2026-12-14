@@ -25,6 +25,9 @@ import appCss from '../styles.css?url'
 import cyrillicFont from '@fontsource-variable/onest/files/onest-cyrillic-wght-normal.woff2?url'
 import latinFont from '@fontsource-variable/onest/files/onest-latin-wght-normal.woff2?url'
 
+/** The app's public address: the start page, the one page search may show. */
+const SITE_URL = 'https://klientite.onovaza.com/'
+
 // Icons are decoration: the text or aria-label next to them says what they
 // mean, so screen readers skip them. An icon can opt back in with its own prop.
 const ICONS: IconProps = { 'aria-hidden': true }
@@ -44,13 +47,22 @@ export const Route = createRootRoute({
         name: 'viewport',
         content: 'width=device-width, initial-scale=1, viewport-fit=cover',
       },
-      { title: m.app_name() },
-      { name: 'description', content: m.app_description() },
+      { title: m.meta_title() },
+      { name: 'description', content: m.meta_description() },
+      // The prerendered shell is the same HTML for every path, and only `/`
+      // is open to search (robots.txt), so the shell names `/` as the page.
+      { property: 'og:type', content: 'website' },
+      { property: 'og:site_name', content: m.family_name() },
+      { property: 'og:locale', content: 'bg_BG' },
+      { property: 'og:title', content: m.meta_title() },
+      { property: 'og:description', content: m.meta_description() },
+      { property: 'og:url', content: SITE_URL },
       { name: 'theme-color', content: '#1e4a3d' },
       { name: 'apple-mobile-web-app-capable', content: 'yes' },
       { name: 'apple-mobile-web-app-title', content: m.app_short_name() },
     ],
     links: [
+      { rel: 'canonical', href: SITE_URL },
       { rel: 'stylesheet', href: appCss },
       // Fonts need crossorigin even from the same origin, or the preload is
       // not reused by the @font-face request.

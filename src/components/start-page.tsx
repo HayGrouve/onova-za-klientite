@@ -1,15 +1,16 @@
 import { useClerk } from '@clerk/tanstack-react-start'
 import { WifiSlashIcon } from '@phosphor-icons/react'
-import { LegalLinks } from '#/components/legal-links'
+import { useEffect } from 'react'
+import { HubLink, LegalLinks } from '#/components/legal-links'
 import { Button } from '#/components/ui/button'
-import { usePageTitle } from '#/hooks/use-page-title'
+import { pageTitle } from '#/lib/page-title'
 import { signInReturnUrl } from '#/lib/safe-redirect'
 import { m } from '#/paraglide/messages.js'
 
 /**
  * What a signed-out visitor sees on `/`: the app's name, one line, the
- * sign-in button and the legal links. The public entry is the hub's project page, so this stays
- * out of search (`robots.txt`).
+ * sign-in button, the legal links and the way back to the hub. It is the one
+ * page open to search (`robots.txt`), next to the hub's project page.
  */
 export function StartPage() {
   const clerk = useClerk()
@@ -57,7 +58,13 @@ export function OfflineStartPage() {
 }
 
 function StartLayout({ children }: { children: React.ReactNode }) {
-  usePageTitle(undefined)
+  // The tab keeps the shell's title, the one search shows for this page.
+  useEffect(() => {
+    document.title = m.meta_title()
+    return () => {
+      document.title = pageTitle(undefined)
+    }
+  }, [])
   return (
     <main className="mx-auto flex min-h-dvh w-full max-w-md flex-col items-center px-6 pt-[calc(2.5rem+env(safe-area-inset-top))] pb-[calc(1.5rem+env(safe-area-inset-bottom))]">
       <div className="flex flex-1 animate-rise flex-col items-center justify-center gap-6 text-center">
@@ -78,7 +85,10 @@ function StartLayout({ children }: { children: React.ReactNode }) {
         </div>
         {children}
       </div>
-      <LegalLinks className="mt-8 [&_ul]:justify-center" />
+      <footer className="mt-8 flex flex-col items-center">
+        <LegalLinks className="[&_ul]:justify-center" />
+        <HubLink />
+      </footer>
     </main>
   )
 }
