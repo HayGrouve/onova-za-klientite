@@ -6,7 +6,13 @@ import {
 } from '@tanstack/react-router'
 import { useAuth, useClerk } from '@clerk/tanstack-react-start'
 import { useConvexAuth, useMutation, useQuery } from 'convex/react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react'
 import { api } from '../../convex/_generated/api'
 import { AppShell } from '#/components/app-shell'
 import { SnapshotKeeper } from '#/components/offline/snapshot-keeper'
@@ -19,6 +25,7 @@ import { ViewerProvider } from '#/hooks/use-viewer'
 import { errorCode } from '#/lib/errors'
 import { wipeSnapshots } from '#/lib/offline-store'
 import { signInReturnUrl } from '#/lib/safe-redirect'
+import { removeStartText } from '#/lib/start-text'
 import { m } from '#/paraglide/messages.js'
 
 export const Route = createFileRoute('/_app')({ component: SignedInLayout })
@@ -80,6 +87,14 @@ function SignedInLayout() {
       ),
     })
   }, [signedOut, onStart, clerk])
+
+  // Clerk can be ready before this layout's script is. Then the spinner that
+  // takes the start text with it never shows, and the text would stay over
+  // the button (D135).
+  const answered = refused || (signedOut && onStart)
+  useLayoutEffect(() => {
+    if (answered) removeStartText()
+  }, [answered])
 
   if (refused) return <ProfileError />
   if (signedOut && onStart) return <StartPage />
