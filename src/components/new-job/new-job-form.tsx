@@ -45,16 +45,22 @@ import { METHOD_LABEL } from '#/i18n/money'
 import { lower } from '#/i18n/words'
 import { runChange } from '#/lib/change'
 import { recordTiming } from '#/lib/timing'
+import { toastError } from '#/lib/toast-error'
 import { m } from '#/paraglide/messages.js'
 import { clockInSofia, monthOf, todayInSofia } from '../../../shared/dates'
 import { formatMoney } from '../../../shared/money'
-import { readDraft, saveArgs, startFixes } from '../../../shared/new-job-draft'
+import {
+  readDraft,
+  sameReading,
+  saveArgs,
+  startFixes,
+} from '../../../shared/new-job-draft'
 import type {
   ClientChoice,
   DraftFixes,
   NewJobDraft,
 } from '../../../shared/new-job-draft'
-import { clientTexts, exampleLine, parseLine } from '../../../shared/parse-line'
+import { clientTexts, exampleLine } from '../../../shared/parse-line'
 import type { ServiceRef } from '../../../shared/parse-line'
 import { formatPhone } from '../../../shared/phone-format'
 import type { ClientCandidate } from '../../../shared/search'
@@ -167,19 +173,20 @@ export function NewJobForm({
     { clients: listedClients, items: listedItems, more },
     textsOf(readText),
   )
-  const read = (line: string, known = { clients, items }) => {
-    const parsed = parseLine(line, { ...context(), clients: known.clients })
-    return {
-      parsed,
-      draft: readDraft(parsed, fixes, {
-        ...known,
-        start,
-        depositsOnNewJob: business.depositsOnNewJob,
-      }),
-    }
-  }
-  const { parsed, draft } = read(readText)
+  const read = (line: string, known = { clients, items }) =>
+    readDraft(line, fixes, {
+      ...context(),
+      ...known,
+      listed: listedClients,
+      start,
+      depositsOnNewJob: business.depositsOnNewJob,
+    })
+  // For a save waiting on a look-up: the fixes may have changed meanwhile.
+  const latestRead = useRef(read)
+  latestRead.current = read
+  const draft = read(readText)
   const {
+    parsed,
     client: chosenClient,
     title: chosenTitle,
     priceCents: chosenPrice,
@@ -315,7 +322,8 @@ export function NewJobForm({
         stageId: stagePicked ? chosenStage._id : undefined,
         repeat: repeat ? business.repeatDefault : undefined,
       })
-    const args = argsOf(text === readText ? draft : read(text).draft)
+    const shown = text === readText ? draft : read(text)
+    const args = argsOf(shown)
     if (!args) {
       // A missing title opens its input.
       fixer.openAfterError()
@@ -325,22 +333,25 @@ export function NewJobForm({
     submitting.current = true
     setSaving(true)
     const ran = await runChange(async () => {
-      // Whoever the line names may still be on the way from the server: a
-      // client is never added twice for being saved too soon (D133).
-      const current = more
-        ? (argsOf(read(text, await lookUp(textsOf(text))).draft) ?? args)
-        : args
+      // Whoever the line names may still be on the way from the server. What
+      // was on the screen is what is saved: when the answer reads the line
+      // differently, the person looks at it first. A client picked by hand
+      // needs no answer (D133).
+      if (more && !shown.clientByHand) {
+        const known = await lookUp(textsOf(text))
+        if (!sameReading(shown, latestRead.current(text, known))) {
+          toastError(m.new_client_changed())
+          return false
+        }
+      }
       // The draft's ids came from the server's own lists, so they are its ids.
       const { jobId } = await save({
         businessId: business._id,
-        ...(current as Omit<
-          FunctionArgs<typeof api.newJob.save>,
-          'businessId'
-        >),
+        ...(args as Omit<FunctionArgs<typeof api.newJob.save>, 'businessId'>),
       })
       recordTiming('newJob', Date.now() - startedAt)
       // Today may not list a far-off job, so the toast names it and opens it.
-      toast.success(m.new_saved_job({ title: current.title }), {
+      toast.success(m.new_saved_job({ title: args.title }), {
         duration: 8000,
         action: {
           label: m.new_open(),
@@ -348,8 +359,9 @@ export function NewJobForm({
             void navigate({ to: '/jobs/$jobId', params: { jobId } }),
         },
       })
+      return true
     })
-    if (!ran.done) {
+    if (!ran.done || !ran.value) {
       submitting.current = false
       setSaving(false)
       return

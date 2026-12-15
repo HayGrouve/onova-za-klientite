@@ -1,13 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { readDraft, saveArgs, startFixes } from './new-job-draft'
+import { readDraft, sameReading, saveArgs, startFixes } from './new-job-draft'
 import type { DraftContext, DraftFixes } from './new-job-draft'
-import { parseLine } from './parse-line'
-import type { ParseContext } from './parse-line'
 
 // Wednesday 7 October 2026.
 const TODAY = '2026-10-07'
 
-const parseCtx: ParseContext = {
+const ctx: DraftContext = {
   today: TODAY,
   clients: [
     { id: 'ivan', name: 'Иван Петров', phones: ['+359888123456'] },
@@ -15,10 +13,6 @@ const parseCtx: ParseContext = {
   ],
   services: [{ id: 'service', name: 'Профилактика', priceCents: 5000 }],
   noClientName: 'Без клиент',
-}
-
-const ctx: DraftContext = {
-  clients: parseCtx.clients,
   items: [
     { id: 'daikin', clientId: 'ivan', name: 'Daikin', keys: 'daikin ftxm35' },
     { id: 'lg', clientId: 'maria', name: 'LG', keys: 'lg' },
@@ -27,7 +21,7 @@ const ctx: DraftContext = {
 }
 
 const read = (text: string, fixes: DraftFixes = {}, context = ctx) =>
-  readDraft(parseLine(text, parseCtx), fixes, context)
+  readDraft(text, fixes, context)
 
 const save = (
   draft: ReturnType<typeof read>,
@@ -229,6 +223,97 @@ describe('readDraft: items', () => {
     const moved = read('профилактика', other, context)
     expect(moved.linkedItem).toBeUndefined()
     expect(moved.itemIds).toEqual([])
+  })
+})
+
+// More clients than the list holds (D133): some are looked up on the server,
+// and the answer can come at any moment, or never.
+describe('readDraft: a look-up that answers late', () => {
+  const anna = { id: 'anna', name: 'Анна Попова', phones: [] }
+  const popova = { id: 'popova', name: 'Мария Попова', phones: [] }
+  const listed = [...ctx.clients, anna]
+  const before: DraftContext = { ...ctx, clients: listed, listed }
+  const after: DraftContext = { ...before, clients: [...listed, popova] }
+  const pickAnna = (line: string) =>
+    read(line, {}, before).fix.client({
+      kind: 'existing',
+      id: 'anna',
+      name: 'Анна Попова',
+    })
+
+  it.each(['Мария Попова, диван', 'мария попова, диван', 'Мария Попова диван'])(
+    'a client picked by hand stays, whatever it finds: "%s"',
+    (line) => {
+      const fixes = pickAnna(line)
+      expect(read(line, {}, after).client).toMatchObject({ id: 'popova' })
+      const draft = read(line, fixes, after)
+      expect(draft.client).toMatchObject({ id: 'anna' })
+      expect(draft.clientByHand).toBe(true)
+      expect(save(draft)?.client).toEqual({
+        kind: 'existing',
+        clientId: 'anna',
+      })
+    },
+  )
+
+  it('a client picked before the line was typed stays too', () => {
+    const fixes = pickAnna('')
+    expect(read('мария попова, диван', fixes, after).client).toMatchObject({
+      id: 'anna',
+    })
+  })
+
+  it('a title fixed by hand stays as well', () => {
+    const line = 'мария попова, диван'
+    const { fix } = read(line, {}, before)
+    expect(read(line, fix.title('Диван, ъглов'), after).title).toBe(
+      'Диван, ъглов',
+    )
+  })
+
+  it('naming somebody else in the line still lets go of the pick', () => {
+    const fixes = pickAnna('Мария Попова, диван')
+    const draft = read('Иван Петров, диван', fixes, after)
+    expect(draft.client).toMatchObject({ id: 'ivan' })
+    expect(draft.clientByHand).toBe(false)
+  })
+
+  it('the client "+" was opened from gives way to whoever the line names', () => {
+    const start = { client: { id: 'anna', name: 'Анна Попова' } }
+    const draft = read('мария попова, диван', startFixes(start), {
+      ...after,
+      start,
+    })
+    expect(draft.client).toMatchObject({ id: 'popova' })
+    expect(draft.clientByHand).toBe(false)
+  })
+
+  it('tells when the line reads differently once the answer is there', () => {
+    const line = 'Мария Попова, диван'
+    expect(sameReading(read(line, {}, before), read(line, {}, after))).toBe(
+      false,
+    )
+    const fixes = pickAnna(line)
+    expect(sameReading(read(line, fixes, before), read(line, {}, before))).toBe(
+      false,
+    )
+    expect(
+      sameReading(
+        read('Без клиент, маса', {}, before),
+        read('Без клиент, маса', {}, after),
+      ),
+    ).toBe(true)
+  })
+
+  it('a second client of the same name is a different reading', () => {
+    const line = 'Анна, диван'
+    const two = {
+      ...before,
+      clients: [...listed, { id: 'anna2', name: 'Анна Янева', phones: [] }],
+    }
+    const draft = read(line, {}, two)
+    expect(draft.client).toMatchObject({ id: 'anna' })
+    expect(sameReading(read(line, {}, before), draft)).toBe(false)
   })
 })
 

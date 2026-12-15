@@ -3,7 +3,8 @@
 // The form only renders this; every rule about the new job lives here.
 import { matchItem } from './line-items'
 import { moneyInputText, parseMoney } from './money'
-import type { ParsedDate, ParsedLine } from './parse-line'
+import { parseLine } from './parse-line'
+import type { ParseContext, ParsedDate, ParsedLine } from './parse-line'
 import type { ClientCandidate } from './search'
 import type { JobFlow } from './stages'
 
@@ -22,17 +23,23 @@ export type ItemRef = {
   keys: string
 }
 
-/** A hand fix, and what the line said when it was made. */
-type Fix<T> = { value: T; basis: string }
+/** A hand fix, and the line it was made on. */
+type Fix<T> = { value: T; line: string }
 
-/** The fixes made by hand. A fix holds until the line reads that field differently. */
+/**
+ * The fixes made by hand. A fix holds until the line is changed to say
+ * something else for that field: the line it was made on and the line now are
+ * both read with the loaded clients, so a client looked up since then (D133)
+ * never undoes one.
+ */
 export type DraftFixes = {
-  client?: Fix<ClientChoice | null>
+  /** `start`: not a pick, but the client "+" was opened from. */
+  client?: Fix<ClientChoice | null> & { start?: true }
   title?: Fix<string>
   price?: Fix<string>
   received?: Fix<string>
   date?: Fix<ParsedDate | null>
-  items?: Fix<string[]>
+  items?: Fix<string[]> & { clientId: string | null }
 }
 
 export type DraftStart = {
@@ -40,8 +47,9 @@ export type DraftStart = {
   item?: { id: string; name: string }
 }
 
-export type DraftContext = {
-  clients: ClientCandidate[]
+export type DraftContext = ParseContext & {
+  /** The clients without the looked-up ones, when there are any of those. */
+  listed?: ClientCandidate[]
   items: ItemRef[]
   /** Where "+" was opened: a client, or an item and its client. */
   start?: DraftStart
@@ -57,13 +65,8 @@ export type ClientAlternative = {
   name: string
 }
 
-const basis = (value: unknown) => JSON.stringify(value)
-
-function held<T>(current: Fix<T> | undefined, parsedValue: unknown) {
-  return current && current.basis === basis(parsedValue)
-    ? current.value
-    : undefined
-}
+const same = (one: unknown, other: unknown) =>
+  JSON.stringify(one) === JSON.stringify(other)
 
 /**
  * The fixes "+" opens with: the starting client stands in for the empty
@@ -75,21 +78,38 @@ export function startFixes(start?: DraftStart, date?: string): DraftFixes {
     ...(start && {
       client: {
         value: { kind: 'existing', ...start.client },
-        basis: basis(null),
+        line: '',
+        start: true,
       },
     }),
-    ...(date && { date: { value: { date }, basis: basis(null) } }),
+    ...(date && { date: { value: { date }, line: '' } }),
   }
 }
 
 const capitalize = (text: string) =>
   text.charAt(0).toLocaleUpperCase('bg') + text.slice(1)
 
-export function readDraft(
-  parsed: ParsedLine,
-  fixes: DraftFixes,
-  ctx: DraftContext,
-) {
+export function readDraft(line: string, fixes: DraftFixes, ctx: DraftContext) {
+  const parsed = parseLine(line, ctx)
+  const { listed = ctx.clients } = ctx
+  const readings = new Map<string, ParsedLine>()
+  /** A line as the loaded clients alone read it. */
+  const reading = (text: string) => {
+    const known =
+      readings.get(text) ?? parseLine(text, { ...ctx, clients: listed })
+    readings.set(text, known)
+    return known
+  }
+  /** The fix, while the line says the same for its field as when it was made. */
+  const held = <T>(
+    fix: Fix<T> | undefined,
+    field: (of: ParsedLine) => unknown,
+  ) =>
+    fix &&
+    (fix.line === line || same(field(reading(fix.line)), field(reading(line))))
+      ? fix.value
+      : undefined
+
   const nameOf = (id: string) =>
     ctx.clients.find((item) => item.id === id)?.name ?? ''
   const existing = (candidate: ClientCandidate): ClientChoice => ({
@@ -107,29 +127,37 @@ export function readDraft(
           name: nameOf(parsed.client.id),
         }
       : parsed.client
-  const clientFix = held(fixes.client, parsed.client)
+  // The client "+" was opened from gives way to whoever the line names, looked
+  // up or not (D125); one picked by hand gives way to nobody but the person.
+  const clientFix = fixes.client?.start
+    ? parsed.client === null
+      ? fixes.client.value
+      : undefined
+    : held(fixes.client, (of) => of.client)
+  const clientByHand = clientFix !== undefined && !fixes.client?.start
   const picked = clientFix === undefined ? parsedClient : clientFix
   // A line that names nobody is for the built-in No client (D118): the
   // read-back shows it as the value it is, and the job saves with it.
   const client: ClientChoice = picked ?? { kind: 'none' }
 
-  const priceFromLine = parsed.priceCents ?? parsed.service?.priceCents ?? null
-  const priceFix = held(fixes.price, priceFromLine)
+  const priceOf = (of: ParsedLine) =>
+    of.priceCents ?? of.service?.priceCents ?? null
+  const priceFromLine = priceOf(parsed)
+  const priceFix = held(fixes.price, priceOf)
   const priceCents =
     priceFix === undefined ? priceFromLine : parseMoney(priceFix)
 
   // Money received now is a deposit (labelled) or a plain payment (no label).
   // "Paid" with no amount means the whole price.
   const isPayment = parsed.depositCents === null && parsed.paid !== null
-  const receivedBasis = [parsed.depositCents, parsed.paid]
   const receivedFromLine =
     parsed.depositCents ??
     (parsed.paid ? (parsed.paid.cents ?? priceCents) : null)
-  const receivedFix = held(fixes.received, receivedBasis)
+  const receivedFix = held(fixes.received, (of) => [of.depositCents, of.paid])
   const receivedCents =
     receivedFix === undefined ? receivedFromLine : parseMoney(receivedFix)
 
-  const dateFix = held(fixes.date, parsed.date)
+  const dateFix = held(fixes.date, (of) => of.date)
   const date = dateFix === undefined ? parsed.date : dateFix
 
   // An item belongs to one client, so fixing the client to another unlinks it.
@@ -142,23 +170,21 @@ export function readDraft(
     client.kind === 'existing'
       ? ctx.items.filter((item) => item.clientId === client.id)
       : []
-  const itemMatch = clientItems.length
-    ? matchItem(parsed.title, clientItems)
-    : null
-  const itemBasis = [
-    client.kind === 'existing' ? client.id : null,
-    itemMatch?.id ?? null,
-  ]
+  const itemMatch = matchItem(parsed.title, clientItems)
+  const clientId = client.kind === 'existing' ? client.id : null
+  const itemsFix =
+    fixes.items?.clientId === clientId
+      ? held(fixes.items, (of) => matchItem(of.title, clientItems)?.id)
+      : undefined
   // Started from an item, that item is picked until the line names another.
   const startItems = linkedItem ? [linkedItem.id] : []
   const itemIds = clientItems.length
-    ? (held(fixes.items, itemBasis) ??
-      (itemMatch ? [itemMatch.id] : startItems))
+    ? (itemsFix ?? (itemMatch ? [itemMatch.id] : startItems))
     : startItems
 
   // The item's word leaves the title only while its item is picked.
   const title =
-    held(fixes.title, parsed.title) ??
+    held(fixes.title, (of) => of.title) ??
     (itemMatch && itemIds.includes(itemMatch.id)
       ? itemMatch.title
       : parsed.title)
@@ -208,14 +234,12 @@ export function readDraft(
             ]
           : []
 
-  const fixed = <TField extends keyof DraftFixes>(
-    field: TField,
-    value: NonNullable<DraftFixes[TField]>['value'],
-    on: unknown,
-  ): DraftFixes => ({ ...fixes, [field]: { value, basis: basis(on) } })
-
   return {
+    /** What the line itself says, before any fix. */
+    parsed,
     client,
+    /** Picked by the person: nothing read or looked up replaces it. */
+    clientByHand,
     /** Nobody was named or picked, so the job is for No client. */
     clientByDefault: picked === null,
     /** Where the client came from, for its badge. */
@@ -264,25 +288,56 @@ export function readDraft(
     missing: { title: title.trim() === '' },
     /** The fixes with one more made by hand. */
     fix: {
-      client: (value: ClientChoice | null) =>
-        fixed('client', value, parsed.client),
-      title: (value: string) => fixed('title', value, parsed.title),
-      price: (value: string) => fixed('price', value, priceFromLine),
-      received: (value: string) => fixed('received', value, receivedBasis),
-      date: (value: ParsedDate | null) => fixed('date', value, parsed.date),
-      item: (itemId: string) =>
-        fixed(
-          'items',
-          itemIds.includes(itemId)
+      client: (value: ClientChoice | null): DraftFixes => ({
+        ...fixes,
+        client: { value, line },
+      }),
+      title: (value: string): DraftFixes => ({
+        ...fixes,
+        title: { value, line },
+      }),
+      price: (value: string): DraftFixes => ({
+        ...fixes,
+        price: { value, line },
+      }),
+      received: (value: string): DraftFixes => ({
+        ...fixes,
+        received: { value, line },
+      }),
+      date: (value: ParsedDate | null): DraftFixes => ({
+        ...fixes,
+        date: { value, line },
+      }),
+      item: (itemId: string): DraftFixes => ({
+        ...fixes,
+        items: {
+          value: itemIds.includes(itemId)
             ? itemIds.filter((id) => id !== itemId)
             : [...itemIds, itemId],
-          itemBasis,
-        ),
+          line,
+          clientId,
+        },
+      }),
     },
   }
 }
 
 export type NewJobDraft = ReturnType<typeof readDraft>
+
+/**
+ * Whether two drafts show the same client, job and items, and offer the same
+ * other clients. Saving stops when a look-up made them differ (D133): the
+ * person has only seen the first one.
+ */
+export function sameReading(one: NewJobDraft, other: NewJobDraft) {
+  const shown = (draft: NewJobDraft) => [
+    draft.client,
+    draft.alternatives,
+    draft.title,
+    draft.itemIds,
+  ]
+  return same(shown(one), shown(other))
+}
 
 /**
  * The arguments `newJob.save` takes for a draft, or null while the title is
