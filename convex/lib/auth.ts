@@ -47,6 +47,15 @@ export async function requireIdentity(ctx: QueryCtx): Promise<UserIdentity> {
   return identity
 }
 
+/**
+ * How `webhookEvents` remembers that a subject's Акаунт was deleted (D134): an
+ * `eventId` of its own, so the table keeps its shape and a release can be
+ * rolled back. Svix's own ids start with `msg_`.
+ */
+export function deletedKey(clerkUserId: string) {
+  return `deleted:${clerkUserId}`
+}
+
 /** The user row for an identity, found by its Clerk subject (ADR 0012). */
 export async function findUser(
   ctx: QueryCtx,

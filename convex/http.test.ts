@@ -81,7 +81,7 @@ describe('POST /clerk/webhook', () => {
     expect((await counts(t)).users).toBe(0)
     await t.finishAllScheduledFunctions(() => {})
     await t.finishAllScheduledFunctions(() => {})
-    expect(await counts(t)).toEqual({ users: 0, businesses: 0, events: 1 })
+    expect(await counts(t)).toEqual({ users: 0, businesses: 0, events: 2 })
   })
 
   it('handles a replayed svix-id once', async () => {
@@ -114,7 +114,7 @@ describe('POST /clerk/webhook', () => {
       { id: 'msg_other' },
     )
     expect([unknown.status, other.status]).toEqual([200, 200])
-    expect(await counts(t)).toEqual({ users: 1, businesses: 1, events: 1 })
+    expect(await counts(t)).toEqual({ users: 1, businesses: 1, events: 2 })
   })
 
   it('keeps a page still open after the Акаунт is gone from starting it over', async () => {

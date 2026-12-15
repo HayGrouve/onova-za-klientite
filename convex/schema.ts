@@ -470,14 +470,12 @@ export default defineSchema({
   }),
 
   // Clerk webhook deliveries already acted on, one row per `svix-id`, so a
-  // replay is ignored. Pruned after 30 days. `clerkUserId` is the deleted
-  // Акаунт: a page still open with its token may not start it over (D134).
+  // replay is ignored, and one per deleted Акаунт (`deletedKey`, D134). Pruned
+  // after 30 days.
   webhookEvents: defineTable({
     eventId: v.string(),
     processedAt: v.number(),
-    clerkUserId: v.optional(v.string()),
   })
     .index('by_event', ['eventId'])
-    .index('by_clerk_user', ['clerkUserId'])
     .index('by_processed_at', ['processedAt']),
 })

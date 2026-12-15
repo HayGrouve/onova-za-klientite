@@ -3,7 +3,7 @@ import { internal } from './_generated/api'
 import { internalMutation } from './_generated/server'
 import type { MutationCtx } from './_generated/server'
 import type { Doc, Id } from './_generated/dataModel'
-import { userMutation } from './lib/auth'
+import { deletedKey, userMutation } from './lib/auth'
 import { DELETED_TABLE_NAMES, queryByBusiness } from './lib/businessTables'
 
 const BATCH = 200
@@ -55,12 +55,13 @@ export const recordUserDeleted = internalMutation({
       .withIndex('by_event', (q) => q.eq('eventId', eventId))
       .first()
     if (seen) return false
+    const processedAt = Date.now()
+    await ctx.db.insert('webhookEvents', { eventId, processedAt })
     // Remembered even for an unknown subject: a page still open with its token
     // must not start the Акаунт over here (`users.ensureCurrent`, D134).
     await ctx.db.insert('webhookEvents', {
-      eventId,
-      processedAt: Date.now(),
-      clerkUserId,
+      eventId: deletedKey(clerkUserId),
+      processedAt,
     })
     await eraseByClerkUser(ctx, clerkUserId)
     return true

@@ -4,6 +4,7 @@ import { mutation, query } from './_generated/server'
 import type { QueryCtx } from './_generated/server'
 import type { Doc, Id } from './_generated/dataModel'
 import {
+  deletedKey,
   findCurrentUser,
   findMembership,
   findUser,
@@ -56,7 +57,9 @@ export const ensureCurrent = mutation({
 
     const deleted = await ctx.db
       .query('webhookEvents')
-      .withIndex('by_clerk_user', (q) => q.eq('clerkUserId', identity.subject))
+      .withIndex('by_event', (q) =>
+        q.eq('eventId', deletedKey(identity.subject)),
+      )
       .first()
     if (deleted) fail('auth.deleted')
 
