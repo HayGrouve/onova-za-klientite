@@ -10,6 +10,7 @@ const MESSAGES: Record<ErrorCode, () => string> = {
   'auth.forbidden': m.error_auth_forbidden,
   notFound: m.error_notFound,
   invalid: m.error_invalid,
+  'record.changed': m.error_record_changed,
   'payment.zero': m.error_payment_zero,
   'payment.exceeds': m.error_payment_exceeds,
   'payment.signMismatch': m.error_payment_signMismatch,

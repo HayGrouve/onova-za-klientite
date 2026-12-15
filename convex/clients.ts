@@ -18,6 +18,7 @@ import {
   vCreateClientArgs,
 } from './lib/clientWrite'
 import { mergeExtra } from './lib/extra'
+import { refuseOverNewer } from './lib/newerVersion'
 import { listExtra, listFieldIds } from './lib/listFields'
 import { setJobSearchText } from './lib/ledger'
 import { clientSearchText, jobSearchText } from './lib/search'
@@ -39,6 +40,8 @@ import {
   timeline,
 } from './lib/views'
 
+const vStoredString = v.union(v.string(), v.null())
+
 export const create = businessMutation({
   args: vCreateClientArgs.fields,
   returns: v.id('clients'),
@@ -54,6 +57,20 @@ export const update = businessMutation({
     clientId: v.id('clients'),
     name: v.optional(v.string()),
     ...clientFields,
+    /** What the form opened with (D129). Older app versions don't send it. */
+    opened: v.optional(
+      v.object({
+        name: v.string(),
+        kind: v.union(v.literal('person'), v.literal('company')),
+        phones: v.array(
+          v.object({ e164: v.string(), label: v.optional(v.string()) }),
+        ),
+        email: vStoredString,
+        address: vStoredString,
+        note: vStoredString,
+        extra: vExtra,
+      }),
+    ),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
@@ -83,6 +100,7 @@ export const update = businessMutation({
       )
     }
     const next = { ...client, ...patch }
+    refuseOverNewer(args.opened, client, next)
     patch.searchText = await clientSearchText(ctx, next)
     await ctx.db.patch('clients', client._id, patch)
     if (patch.phones) await syncPhones(ctx, client._id, patch.phones)

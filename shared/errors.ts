@@ -10,6 +10,7 @@ export const ERROR_CODES = [
   'auth.forbidden',
   'notFound',
   'invalid',
+  'record.changed',
   'seed.notAllowed',
   'stage.hasJobs',
   'stage.lastInGroup',

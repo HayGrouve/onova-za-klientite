@@ -12,6 +12,7 @@ import {
 import { queryNow } from './lib/clock'
 import { fail } from './lib/errors'
 import { mergeExtra } from './lib/extra'
+import { refuseOverNewer } from './lib/newerVersion'
 import { listExtra, listFieldIds } from './lib/listFields'
 import { moveJobToStage } from './lib/moveJob'
 import {
@@ -44,6 +45,7 @@ import {
 import { vExtra, vJobLine, vRepeatUnit, vStageGroup } from './validators'
 
 const vClearableString = v.optional(v.union(v.string(), v.null()))
+const vStoredString = v.union(v.string(), v.null())
 
 export const create = businessMutation({
   args: vCreateJobArgs.fields,
@@ -63,6 +65,17 @@ export const update = businessMutation({
     address: vClearableString,
     notes: vClearableString,
     extra: v.optional(vExtra),
+    /** What the form opened with (D129). Older app versions don't send it. */
+    opened: v.optional(
+      v.object({
+        title: v.string(),
+        typedPriceCents: v.optional(v.union(v.number(), v.null())),
+        dueDate: vStoredString,
+        address: vStoredString,
+        notes: vStoredString,
+        extra: vExtra,
+      }),
+    ),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
@@ -99,6 +112,7 @@ export const update = businessMutation({
       )
     }
     const next = { ...job, ...patch }
+    refuseOverNewer(args.opened, job, next)
     patch.searchText = await jobSearchText(ctx, next)
     await patchJob(ctx, job._id, patch)
     // A repeating job without appointments takes its date from the due date.
@@ -157,12 +171,18 @@ export const cancel = businessMutation({
 })
 
 export const setLines = businessMutation({
-  args: { jobId: v.id('jobs'), lines: v.array(vJobLine) },
+  args: {
+    jobId: v.id('jobs'),
+    lines: v.array(vJobLine),
+    /** The lines the editor opened with (D129). Older app versions don't send them. */
+    opened: v.optional(v.array(vJobLine)),
+  },
   returns: v.null(),
   handler: async (ctx, args) => {
     requireRole(ctx.member, 'manager')
     const job = await getOwned(ctx, 'jobs', args.jobId)
     const lines = await checkLines(ctx, args.lines)
+    refuseOverNewer(args.opened && { lines: args.opened }, job, { lines })
     await patchJob(ctx, job._id, { lines })
     await logActivity(ctx, {
       type: 'job.linesChanged',
