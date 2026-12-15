@@ -541,6 +541,23 @@ describe('a long list keeps its newest jobs (D132)', () => {
     },
   )
 
+  it('in Cancelled, also an old job that was cancelled just now', async () => {
+    const { t, owner, businessId } = await longHistory('cancelled')
+    await t.run(async (ctx) => {
+      const oldest = (await ctx.db.query('jobs').first())!
+      await ctx.db.patch('jobs', oldest._id, {
+        title: 'Отказан току-що',
+        stageChangedAt: oldest.stageChangedAt + 60_000,
+      })
+    })
+    const { jobs } = await owner.query(api.jobs.list, {
+      businessId,
+      group: 'cancelled',
+    })
+    expect(jobs).toHaveLength(500)
+    expect(jobs.at(-1)?.title).toBe('Отказан току-що')
+  })
+
   it('in Done, for a Worker', async () => {
     const { worker, businessId } = await longHistory('done', true)
     const { jobs } = await worker!.query(api.jobs.list, {

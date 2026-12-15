@@ -113,7 +113,7 @@ export async function workerJobsIn(
     )
     .order('desc')
     .take(limit)
-  const closedAt = (job: Doc<'jobs'>) => job.doneAt ?? job._creationTime
+  const closedAt = (job: Doc<'jobs'>) => job.doneAt ?? job.stageChangedAt
   return (await jobsOf(ctx, member, [...undated, ...dated]))
     .sort((a, b) => closedAt(b) - closedAt(a))
     .slice(0, limit)

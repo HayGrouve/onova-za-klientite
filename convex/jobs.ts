@@ -250,6 +250,7 @@ export const removeWriteOff = businessMutation({
 })
 
 const LIST_LIMIT = 500
+const CANCELLED_READ = 4
 
 /**
  * At most `limit` jobs of a stage group. When there are more, the ones left
@@ -262,20 +263,26 @@ async function jobsIn(
   group: StageGroup,
   limit: number,
 ) {
-  return isOpenGroup(group)
-    ? await ctx.db
-        .query('jobs')
-        .withIndex('by_business_group_due', (q) =>
-          q.eq('businessId', businessId).eq('stageGroup', group),
-        )
-        .take(limit)
-    : await ctx.db
-        .query('jobs')
-        .withIndex('by_business_group_done', (q) =>
-          q.eq('businessId', businessId).eq('stageGroup', group),
-        )
-        .order('desc')
-        .take(limit)
+  if (isOpenGroup(group)) {
+    return await ctx.db
+      .query('jobs')
+      .withIndex('by_business_group_due', (q) =>
+        q.eq('businessId', businessId).eq('stageGroup', group),
+      )
+      .take(limit)
+  }
+  const closed = ctx.db
+    .query('jobs')
+    .withIndex('by_business_group_done', (q) =>
+      q.eq('businessId', businessId).eq('stageGroup', group),
+    )
+    .order('desc')
+  if (group === 'done') return await closed.take(limit)
+  // A Cancelled job has no `doneAt`, so the index gives the last added: the
+  // last cancelled are picked from more of them than fit.
+  return (await closed.take(limit * CANCELLED_READ))
+    .sort((a, b) => b.stageChangedAt - a.stageChangedAt)
+    .slice(0, limit)
 }
 
 /**
