@@ -1,6 +1,8 @@
 import { v } from 'convex/values'
 import { sofiaTimeToUtc, stampMoment } from '../shared/dates'
+import { CLIENT_LIST_MAX } from '../shared/search'
 import { firstStageOf } from '../shared/stages'
+import type { Doc } from './_generated/dataModel'
 import { logActivity } from './lib/activity'
 import {
   businessMutation,
@@ -9,6 +11,7 @@ import {
   getOwned,
   requireRole,
 } from './lib/auth'
+import { findClients as searchFor } from './lib/clientSearch'
 import { createClient } from './lib/clientWrite'
 import { fail } from './lib/errors'
 import { businessStages, createJob } from './lib/jobWrite'
@@ -17,25 +20,49 @@ import { setJobRepeat } from './lib/repeat'
 import { calendarDate, cents, clockTime, optionalText } from './lib/validate'
 import { vPaymentMethod, vRepeatUnit } from './validators'
 
-/** Most clients a Level 1 business has; the picker searches them in the browser. */
-const MAX_PICKER_CLIENTS = 2000
 const MAX_PICKER_ITEMS = 4000
+
+const vPickerClient = v.object({
+  id: v.id('clients'),
+  name: v.string(),
+  phones: v.array(v.string()),
+})
+const vPickerItem = v.object({
+  id: v.id('items'),
+  clientId: v.id('clients'),
+  name: v.string(),
+  keys: v.string(),
+})
+
+/** A client a new job can be for. "No client" is a choice of its own. */
+const isPickable = (client: Doc<'clients'>) =>
+  !client.isNoClient &&
+  client.anonymizedAt === undefined &&
+  client.mergedIntoId === undefined
+
+const pickerClient = (client: Doc<'clients'>) => ({
+  id: client._id,
+  name: client.name,
+  phones: client.phones.map((phone) => phone.e164),
+})
+const pickerItem = (item: Doc<'items'>) => ({
+  id: item._id,
+  clientId: item.clientId,
+  name: item.name,
+  keys: item.searchText,
+})
 
 /**
  * What "+" needs to read a line: the clients to match, the service list and,
  * with the Items module on, each client's items (name, and the folded words
- * that include a model or plate) so a word of the line can name one.
+ * that include a model or plate) so a word of the line can name one. The
+ * browser matches them while the line is typed; `more` says there are clients
+ * or items that didn't fit, for `findClients` to look up (D133).
  */
 export const context = businessQuery({
   args: {},
   returns: v.object({
-    clients: v.array(
-      v.object({
-        id: v.id('clients'),
-        name: v.string(),
-        phones: v.array(v.string()),
-      }),
-    ),
+    clients: v.array(vPickerClient),
     services: v.array(
       v.object({
         id: v.id('services'),
@@ -43,14 +70,8 @@ export const context = businessQuery({
         priceCents: v.number(),
       }),
     ),
-    items: v.array(
-      v.object({
-        id: v.id('items'),
-        clientId: v.id('clients'),
-        name: v.string(),
-        keys: v.string(),
-      }),
-    ),
+    items: v.array(vPickerItem),
+    more: v.optional(v.boolean()),
   }),
   handler: async (ctx) => {
     // Only a Manager adds a job, and this lists every client (D89).
@@ -60,7 +81,7 @@ export const context = businessQuery({
       .withIndex('by_business_name', (q) =>
         q.eq('businessId', ctx.business._id),
       )
-      .take(MAX_PICKER_CLIENTS)
+      .take(CLIENT_LIST_MAX)
     const services = ctx.business.modules.services
       ? await ctx.db
           .query('services')
@@ -69,12 +90,7 @@ export const context = businessQuery({
           )
           .collect()
       : []
-    const listed = clients.filter(
-      (client) =>
-        !client.isNoClient &&
-        client.anonymizedAt === undefined &&
-        client.mergedIntoId === undefined,
-    )
+    const listed = clients.filter(isPickable)
     const listedIds = new Set<string>(listed.map((client) => client._id))
     const items = ctx.business.modules.items
       ? await ctx.db
@@ -83,19 +99,10 @@ export const context = businessQuery({
           .take(MAX_PICKER_ITEMS)
       : []
     return {
-      clients: listed.map((client) => ({
-        id: client._id,
-        name: client.name,
-        phones: client.phones.map((phone) => phone.e164),
-      })),
+      clients: listed.map(pickerClient),
       items: items
         .filter((item) => listedIds.has(item.clientId))
-        .map((item) => ({
-          id: item._id,
-          clientId: item.clientId,
-          name: item.name,
-          keys: item.searchText,
-        })),
+        .map(pickerItem),
       services: services
         .filter((service) => service.archivedAt === undefined)
         .map((service) => ({
@@ -103,7 +110,59 @@ export const context = businessQuery({
           name: service.name,
           priceCents: service.priceCents,
         })),
+      ...((clients.length === CLIENT_LIST_MAX ||
+        items.length === MAX_PICKER_ITEMS) && { more: true }),
     }
+  },
+})
+
+/** The parts of one line a name or phone could be in: more is not a line. */
+const MAX_TEXTS = 8
+const HITS_PER_TEXT = 10
+const ITEMS_PER_CLIENT = 50
+
+/**
+ * The clients a "+" line could mean, by name or phone, and their items, from
+ * the whole business: for one with more than `context` lists (D133).
+ * `clientId` adds the one "+" was opened from; it comes from the address bar,
+ * so one that isn't this business's is ignored.
+ */
+export const findClients = businessQuery({
+  args: { texts: v.array(v.string()), clientId: v.optional(v.string()) },
+  returns: v.object({
+    clients: v.array(vPickerClient),
+    items: v.array(vPickerItem),
+  }),
+  handler: async (ctx, args) => {
+    requireRole(ctx.member, 'manager')
+    const found = new Map<string, Doc<'clients'>>()
+    const startId = args.clientId
+      ? ctx.db.normalizeId('clients', args.clientId)
+      : null
+    const start = startId ? await ctx.db.get('clients', startId) : null
+    if (start?.businessId === ctx.business._id) found.set(start._id, start)
+    for (const text of args.texts.slice(0, MAX_TEXTS)) {
+      for (const client of await searchFor(
+        ctx,
+        ctx.business._id,
+        text,
+        HITS_PER_TEXT,
+      ))
+        found.set(client._id, client)
+    }
+    const clients = [...found.values()].filter(isPickable)
+    const items = []
+    if (ctx.business.modules.items) {
+      for (const client of clients) {
+        items.push(
+          ...(await ctx.db
+            .query('items')
+            .withIndex('by_client', (q) => q.eq('clientId', client._id))
+            .take(ITEMS_PER_CLIENT)),
+        )
+      }
+    }
+    return { clients: clients.map(pickerClient), items: items.map(pickerItem) }
   },
 })
 

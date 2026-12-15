@@ -251,6 +251,7 @@ const FIXTURES: Record<string, (ids: Ids) => Record<string, unknown>> = {
   'money:headline': () => ({ month: '2026-10' }),
   'money:summary': () => ({ month: '2026-10' }),
   'newJob:context': () => ({}),
+  'newJob:findClients': () => ({ texts: ['Иван'] }),
   'import:existingNames': () => ({ names: ['Иван'] }),
   'newJob:save': (ids) => ({
     client: { kind: 'existing', clientId: ids.clientId },
@@ -343,6 +344,7 @@ const NO_RECORD_IDS = new Set([
   'clients:list',
   'clients:search',
   'import:existingNames',
+  'newJob:findClients',
   'fields:list',
   'jobs:list',
   'jobs:board',

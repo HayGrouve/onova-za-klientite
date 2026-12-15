@@ -18,6 +18,7 @@ import { ClientPicker } from '#/components/new-job/client-picker'
 import { Slot } from '#/components/new-job/slot'
 import { useFixer } from '#/components/new-job/use-fixer'
 import type { Fixable } from '#/components/new-job/use-fixer'
+import { useKnownClients } from '#/components/new-job/use-known-clients'
 import type { ItemRef, PaymentMethod } from '#/components/new-job/types'
 import { GROUP_DOT, StageBadge } from '#/components/stage-badge'
 import { Stopwatch } from '#/components/stopwatch'
@@ -48,8 +49,12 @@ import { m } from '#/paraglide/messages.js'
 import { clockInSofia, monthOf, todayInSofia } from '../../../shared/dates'
 import { formatMoney } from '../../../shared/money'
 import { readDraft, saveArgs, startFixes } from '../../../shared/new-job-draft'
-import type { ClientChoice, DraftFixes } from '../../../shared/new-job-draft'
-import { exampleLine, parseLine } from '../../../shared/parse-line'
+import type {
+  ClientChoice,
+  DraftFixes,
+  NewJobDraft,
+} from '../../../shared/new-job-draft'
+import { clientTexts, exampleLine, parseLine } from '../../../shared/parse-line'
 import type { ServiceRef } from '../../../shared/parse-line'
 import { formatPhone } from '../../../shared/phone-format'
 import type { ClientCandidate } from '../../../shared/search'
@@ -88,11 +93,12 @@ const doneOnEnter =
  */
 export function NewJobForm({
   business,
-  clients,
+  clients: listedClients,
   services,
   stages,
   start,
-  items,
+  items: listedItems,
+  more,
   startDate,
 }: {
   business: ActiveBusiness
@@ -111,6 +117,8 @@ export function NewJobForm({
     item?: { id: Id<'items'>; name: string }
   }
   items: ItemRef[]
+  /** There are clients or items beyond these: the line's are looked up (D133). */
+  more: boolean
   /** Opened from a day on Today's calendar: the job's date until the line names one. */
   startDate?: string
 }) {
@@ -146,20 +154,25 @@ export function NewJobForm({
 
   const single = business.jobFlow === 'single'
   const { words } = business
-  const read = (line: string) => {
-    const parsed = parseLine(line, {
-      today,
-      // A bare time ("11:00") means the next time the clock reads it.
-      now: clockInSofia(Date.now()),
-      clients,
-      services,
-      noClientName: m.no_client(),
-    })
+  const context = () => ({
+    today,
+    // A bare time ("11:00") means the next time the clock reads it.
+    now: clockInSofia(Date.now()),
+    services,
+    noClientName: m.no_client(),
+  })
+  const textsOf = (line: string) => (more ? clientTexts(line, context()) : [])
+  const { clients, items, lookUp } = useKnownClients(
+    business._id,
+    { clients: listedClients, items: listedItems, more },
+    textsOf(readText),
+  )
+  const read = (line: string, known = { clients, items }) => {
+    const parsed = parseLine(line, { ...context(), clients: known.clients })
     return {
       parsed,
       draft: readDraft(parsed, fixes, {
-        clients,
-        items,
+        ...known,
         start,
         depositsOnNewJob: business.depositsOnNewJob,
       }),
@@ -293,15 +306,16 @@ export function NewJobForm({
     setTried(true)
     // Saved straight after typing, the line is read now, not after the pause.
     setReadText(text)
-    const current = text === readText ? draft : read(text).draft
-    const args = saveArgs(current, {
-      flow: business.jobFlow,
-      received: { date: depositDate, method: depositMethod },
-      depositLabel: m.deposit_label(),
-      done: markDone,
-      stageId: stagePicked ? chosenStage._id : undefined,
-      repeat: repeat ? business.repeatDefault : undefined,
-    })
+    const argsOf = (current: NewJobDraft) =>
+      saveArgs(current, {
+        flow: business.jobFlow,
+        received: { date: depositDate, method: depositMethod },
+        depositLabel: m.deposit_label(),
+        done: markDone,
+        stageId: stagePicked ? chosenStage._id : undefined,
+        repeat: repeat ? business.repeatDefault : undefined,
+      })
+    const args = argsOf(text === readText ? draft : read(text).draft)
     if (!args) {
       // A missing title opens its input.
       fixer.openAfterError()
@@ -311,14 +325,22 @@ export function NewJobForm({
     submitting.current = true
     setSaving(true)
     const ran = await runChange(async () => {
+      // Whoever the line names may still be on the way from the server: a
+      // client is never added twice for being saved too soon (D133).
+      const current = more
+        ? (argsOf(read(text, await lookUp(textsOf(text))).draft) ?? args)
+        : args
       // The draft's ids came from the server's own lists, so they are its ids.
       const { jobId } = await save({
         businessId: business._id,
-        ...(args as Omit<FunctionArgs<typeof api.newJob.save>, 'businessId'>),
+        ...(current as Omit<
+          FunctionArgs<typeof api.newJob.save>,
+          'businessId'
+        >),
       })
       recordTiming('newJob', Date.now() - startedAt)
       // Today may not list a far-off job, so the toast names it and opens it.
-      toast.success(m.new_saved_job({ title: args.title }), {
+      toast.success(m.new_saved_job({ title: current.title }), {
         duration: 8000,
         action: {
           label: m.new_open(),
@@ -508,6 +530,11 @@ export function NewJobForm({
                   // Only a tap on the slot raises the keyboard, and only at a desk.
                   autoFocus={wide}
                   clients={clients}
+                  onSearch={
+                    more
+                      ? (typed) => void lookUp([typed]).catch(() => undefined)
+                      : undefined
+                  }
                   initialQuery={
                     parsed.client?.kind === 'new' ? parsed.client.name : ''
                   }

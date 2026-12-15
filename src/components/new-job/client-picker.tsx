@@ -3,7 +3,7 @@ import {
   MagnifyingGlassIcon,
   PlusIcon,
 } from '@phosphor-icons/react'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Button } from '#/components/ui/button'
 import {
   InputGroup,
@@ -16,23 +16,38 @@ import { searchClients } from '../../../shared/search'
 import type { ClientCandidate } from '../../../shared/search'
 import type { ClientChoice } from '#/components/new-job/types'
 
+const SEARCH_PAUSE_MS = 250
+
 /** Fixing the client: search the list, take a phone contact, add a new one, or none. */
 export function ClientPicker({
   autoFocus = false,
   clients,
   initialQuery,
+  onSearch,
   onPick,
 }: {
   /** Only when the person tapped to open the picker: it must not raise the keyboard by itself. */
   autoFocus?: boolean
   clients: ClientCandidate[]
   initialQuery: string
+  /** Looks up clients the list has no room for; they are added to `clients`. */
+  onSearch?: (words: string) => void
   onPick: (choice: ClientChoice) => void
 }) {
   const [query, setQuery] = useState(initialQuery)
   const [contactsSupported] = useState(canPickContact)
   const hits = searchClients(clients, query, 6)
   const typed = query.trim()
+  const searchRef = useRef(onSearch)
+  searchRef.current = onSearch
+  useEffect(() => {
+    if (typed.length < 2) return
+    const id = window.setTimeout(
+      () => searchRef.current?.(typed),
+      SEARCH_PAUSE_MS,
+    )
+    return () => window.clearTimeout(id)
+  }, [typed])
 
   return (
     <div className="flex flex-col gap-2">

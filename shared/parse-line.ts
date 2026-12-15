@@ -508,6 +508,31 @@ export function parseLine(text: string, ctx: ParseContext): ParsedLine {
   }
 }
 
+/**
+ * What a line could name its client with: the words `parseLine` would look up
+ * in the clients it is given, for a business whose clients don't all fit
+ * there (D133). The same reading of the line, so the server finds whoever
+ * `parseLine` would have.
+ */
+export function clientTexts(
+  text: string,
+  ctx: Omit<ParseContext, 'clients'>,
+): string[] {
+  const { client, phone, title } = parseLine(text, { ...ctx, clients: [] })
+  const texts: string[] = []
+  if (phone) texts.push(phone)
+  if (client?.kind === 'new' && client.name !== phone) texts.push(client.name)
+  else if (client?.kind !== 'none') {
+    // The first part, whole, and its first words: no comma after the name.
+    const part = title.split(',')[0]
+    const words = part.split(/\s+/)
+    texts.push(part, ...[3, 2, 1].map((n) => words.slice(0, n).join(' ')))
+  }
+  return [...new Set(texts.map((entry) => entry.trim()))].filter(
+    (entry) => entry.length > 1,
+  )
+}
+
 // A service priced per metre, hour or piece would teach a unit price as a total.
 const PER_UNIT =
   /(?<!\p{L})(?:метър|метра|кв|м2|м²|час|часа|бр|кг|литър|литра)(?!\p{L})/iu

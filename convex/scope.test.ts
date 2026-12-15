@@ -45,6 +45,7 @@ const WORKER_READS: Record<string, string> = {
   'money:headline': 'forbidden',
   'money:summary': 'forbidden',
   'newJob:context': 'forbidden',
+  'newJob:findClients': 'forbidden',
   'offline:snapshot': 'their jobs, appointments and clients',
   'payments:get': "their jobs' share only",
   'push:settings': 'their own',
@@ -403,6 +404,9 @@ describe('a Worker sees only their own work (D89)', () => {
     const { worker, businessId, mine } = await workerBusiness(t)
     await expect(
       worker.query(api.newJob.context, { businessId }),
+    ).rejects.toThrow(/auth.forbidden/)
+    await expect(
+      worker.query(api.newJob.findClients, { businessId, texts: ['Иван'] }),
     ).rejects.toThrow(/auth.forbidden/)
     await expect(
       worker.query(api.clients.search, { businessId, query: 'Иван' }),

@@ -85,6 +85,45 @@ describe('more clients than a list loads', () => {
     expect(await find('Няма такъв')).toEqual([])
   })
 
+  it('gives "+" the clients a line names, with their items', async () => {
+    const { owner, businessId, clientId, itemId } = await manyClients()
+    const context = await owner.query(api.newJob.context, { businessId })
+    expect(context.more).toBe(true)
+    expect(context.clients.some((client) => client.id === clientId)).toBe(false)
+
+    const known = {
+      clients: [
+        {
+          id: clientId,
+          name: 'Яна Борисова',
+          phones: ['+359888123456', '+359899765432'],
+        },
+      ],
+      items: [expect.objectContaining({ id: itemId, clientId })],
+    }
+    expect(
+      await owner.query(api.newJob.findClients, {
+        businessId,
+        texts: ['кухня', 'Яна'],
+      }),
+    ).toEqual(known)
+    // Where "+" was opened: an id from the address bar, checked like one.
+    expect(
+      await owner.query(api.newJob.findClients, {
+        businessId,
+        texts: [],
+        clientId,
+      }),
+    ).toEqual(known)
+    expect(
+      await owner.query(api.newJob.findClients, {
+        businessId,
+        texts: [],
+        clientId: 'nonsense',
+      }),
+    ).toEqual({ clients: [], items: [] })
+  })
+
   it('keeps the client of an open job in the offline copy', async () => {
     const { owner, businessId, clientId } = await manyClients()
     const snapshot = await owner.query(api.offline.snapshot, {
@@ -105,5 +144,14 @@ describe('more clients than a list loads', () => {
         names: ['Яна Борисова', 'Друг Човек'],
       }),
     ).toEqual(['Яна Борисова'])
+  })
+})
+
+describe('a business whose clients all fit', () => {
+  it('says there are no more', async () => {
+    const t = setupConvex()
+    const { owner, businessId } = await setupBusiness(t)
+    const context = await owner.query(api.newJob.context, { businessId })
+    expect(context.more).toBeUndefined()
   })
 })
