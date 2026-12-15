@@ -1,7 +1,9 @@
 import { v } from 'convex/values'
-import type { Doc } from './_generated/dataModel'
+import type { Doc, Id } from './_generated/dataModel'
+import type { QueryCtx } from './_generated/server'
 import { BOARD_CLOSED_LIMIT, boardColumn } from '../shared/board'
 import { STAGE_GROUPS, isOpenGroup, stagesFor } from '../shared/stages'
+import type { StageGroup } from '../shared/stages'
 import { logActivity } from './lib/activity'
 import {
   businessMutation,
@@ -250,6 +252,33 @@ export const removeWriteOff = businessMutation({
 const LIST_LIMIT = 500
 
 /**
+ * At most `limit` jobs of a stage group. When there are more, the ones left
+ * out are the least wanted: open work keeps what is undated and due soonest,
+ * closed work (Done, Cancelled) keeps the latest (D132).
+ */
+async function jobsIn(
+  ctx: QueryCtx,
+  businessId: Id<'businesses'>,
+  group: StageGroup,
+  limit: number,
+) {
+  return isOpenGroup(group)
+    ? await ctx.db
+        .query('jobs')
+        .withIndex('by_business_group_due', (q) =>
+          q.eq('businessId', businessId).eq('stageGroup', group),
+        )
+        .take(limit)
+    : await ctx.db
+        .query('jobs')
+        .withIndex('by_business_group_done', (q) =>
+          q.eq('businessId', businessId).eq('stageGroup', group),
+        )
+        .order('desc')
+        .take(limit)
+}
+
+/**
  * Jobs of one stage group (or of every group, without one: the table's "all"
  * tab), newest first, plus the count of each group for the tabs.
  */
@@ -280,12 +309,7 @@ export const list = businessQuery({
       selected.push(
         ...(worker
           ? await workerJobsIn(ctx, ctx.member, key, LIST_LIMIT)
-          : await ctx.db
-              .query('jobs')
-              .withIndex('by_business_group_due', (q) =>
-                q.eq('businessId', businessId).eq('stageGroup', key),
-              )
-              .take(LIST_LIMIT)),
+          : await jobsIn(ctx, businessId, key, LIST_LIMIT)),
       )
     }
     const lookups = newLookups()
@@ -343,24 +367,13 @@ export const board = businessQuery({
       if (isOpenGroup(group) || worker) {
         const jobs = worker
           ? await workerJobsIn(ctx, ctx.member, group, LIST_LIMIT)
-          : await ctx.db
-              .query('jobs')
-              .withIndex('by_business_group_due', (q) =>
-                q.eq('businessId', businessId).eq('stageGroup', group),
-              )
-              .take(LIST_LIMIT)
+          : await jobsIn(ctx, businessId, group, LIST_LIMIT)
         column = boardColumn(group, jobs)
       } else {
         // A long history outgrows one read, so closed work is one read of its
         // own index, newest first, and only the cards are read: the count is
         // the ledger's. What Done still owes comes from the owes index.
-        const latest = await ctx.db
-          .query('jobs')
-          .withIndex('by_business_group_done', (q) =>
-            q.eq('businessId', businessId).eq('stageGroup', group),
-          )
-          .order('desc')
-          .take(BOARD_CLOSED_LIMIT)
+        const latest = await jobsIn(ctx, businessId, group, BOARD_CLOSED_LIMIT)
         const owing =
           group === 'done'
             ? await ctx.db

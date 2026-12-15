@@ -1,5 +1,6 @@
 import type { Doc, Id } from '../_generated/dataModel'
 import type { QueryCtx } from '../_generated/server'
+import { isOpenGroup } from '../../shared/stages'
 import type { StageGroup } from '../../shared/stages'
 import { getOwnedFromUrl } from './auth'
 import { fail } from './errors'
@@ -68,23 +69,54 @@ async function jobsOf(
   return jobs
 }
 
-/** A Worker's jobs in one stage group, soonest due first, undated first (as `jobs`' own index). */
+/**
+ * At most `limit` of a Worker's jobs in one stage group. Open ones come
+ * undated first, then soonest due (as `jobs`' own index). Of the closed ones it
+ * keeps the latest (D132): the assignment rows don't hold the done date, so the
+ * newest undated and the latest due are read, and the jobs decide.
+ */
 export async function workerJobsIn(
   ctx: QueryCtx,
   member: Member,
   group: StageGroup,
   limit: number,
 ) {
-  return await jobsOf(
-    ctx,
-    member,
-    await ctx.db
-      .query('jobAssignments')
-      .withIndex('by_member_group_due', (q) =>
-        q.eq('membershipId', member._id).eq('stageGroup', group),
-      )
-      .take(limit),
-  )
+  if (isOpenGroup(group)) {
+    return await jobsOf(
+      ctx,
+      member,
+      await ctx.db
+        .query('jobAssignments')
+        .withIndex('by_member_group_due', (q) =>
+          q.eq('membershipId', member._id).eq('stageGroup', group),
+        )
+        .take(limit),
+    )
+  }
+  const undated = await ctx.db
+    .query('jobAssignments')
+    .withIndex('by_member_group_due', (q) =>
+      q
+        .eq('membershipId', member._id)
+        .eq('stageGroup', group)
+        .eq('dueDate', undefined),
+    )
+    .order('desc')
+    .take(limit)
+  const dated = await ctx.db
+    .query('jobAssignments')
+    .withIndex('by_member_group_due', (q) =>
+      q
+        .eq('membershipId', member._id)
+        .eq('stageGroup', group)
+        .gt('dueDate', undefined),
+    )
+    .order('desc')
+    .take(limit)
+  const closedAt = (job: Doc<'jobs'>) => job.doneAt ?? job._creationTime
+  return (await jobsOf(ctx, member, [...undated, ...dated]))
+    .sort((a, b) => closedAt(b) - closedAt(a))
+    .slice(0, limit)
 }
 
 /** A Worker's jobs in a group that are due before `today`: overdue, if open. */
