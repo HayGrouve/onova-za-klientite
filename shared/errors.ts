@@ -8,6 +8,7 @@ export const ERROR_CODES = [
   'auth.noUser',
   'auth.notMember',
   'auth.forbidden',
+  'auth.deleted',
   'notFound',
   'invalid',
   'record.changed',

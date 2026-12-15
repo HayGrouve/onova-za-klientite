@@ -55,7 +55,13 @@ export const recordUserDeleted = internalMutation({
       .withIndex('by_event', (q) => q.eq('eventId', eventId))
       .first()
     if (seen) return false
-    await ctx.db.insert('webhookEvents', { eventId, processedAt: Date.now() })
+    // Remembered even for an unknown subject: a page still open with its token
+    // must not start the Акаунт over here (`users.ensureCurrent`, D134).
+    await ctx.db.insert('webhookEvents', {
+      eventId,
+      processedAt: Date.now(),
+      clerkUserId,
+    })
     await eraseByClerkUser(ctx, clerkUserId)
     return true
   },

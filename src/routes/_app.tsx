@@ -16,6 +16,8 @@ import { StartPage } from '#/components/start-page'
 import { PushKeeper } from '#/components/push-keeper'
 import { Button } from '#/components/ui/button'
 import { ViewerProvider } from '#/hooks/use-viewer'
+import { errorCode } from '#/lib/errors'
+import { wipeSnapshots } from '#/lib/offline-store'
 import { signInReturnUrl } from '#/lib/safe-redirect'
 import { m } from '#/paraglide/messages.js'
 
@@ -27,6 +29,23 @@ function ProfileError() {
       <p>{m.error_profile()}</p>
       <Button size="xl" onClick={() => window.location.reload()}>
         {m.error_retry()}
+      </Button>
+    </CenteredMessage>
+  )
+}
+
+/**
+ * The account was deleted on the hub while this page was open (D134). Its copy
+ * on the phone goes too, and the way out ends the session.
+ */
+function AccountDeleted() {
+  const clerk = useClerk()
+  useEffect(() => void wipeSnapshots(), [])
+  return (
+    <CenteredMessage role="alert">
+      <p>{m.error_auth_deleted()}</p>
+      <Button size="xl" onClick={() => void clerk.signOut()}>
+        {m.account_sign_out()}
       </Button>
     </CenteredMessage>
   )
@@ -73,7 +92,9 @@ const FRESH_START_GAP_MS = 10_000
 
 function EnsureUser() {
   const ensureCurrent = useMutation(api.users.ensureCurrent)
-  const [state, setState] = useState<'pending' | 'ready' | 'failed'>('pending')
+  const [state, setState] = useState<
+    'pending' | 'ready' | 'failed' | 'deleted'
+  >('pending')
   const [round, setRound] = useState(0)
   const lastFreshStart = useRef(0)
 
@@ -81,7 +102,10 @@ function EnsureUser() {
     let cancelled = false
     ensureCurrent()
       .then(() => !cancelled && setState('ready'))
-      .catch(() => !cancelled && setState('failed'))
+      .catch((error: unknown) => {
+        if (cancelled) return
+        setState(errorCode(error) === 'auth.deleted' ? 'deleted' : 'failed')
+      })
     return () => {
       cancelled = true
     }
@@ -100,6 +124,7 @@ function EnsureUser() {
     setRound((count) => count + 1)
   }, [])
 
+  if (state === 'deleted') return <AccountDeleted />
   if (state === 'failed') return <ProfileError />
   if (state === 'pending') return <StartingUp />
   return <WithViewer onUserGone={startFresh} />

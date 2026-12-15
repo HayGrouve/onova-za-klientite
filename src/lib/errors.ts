@@ -8,6 +8,7 @@ const MESSAGES: Record<ErrorCode, () => string> = {
   'auth.noUser': m.error_auth_noUser,
   'auth.notMember': m.error_auth_notMember,
   'auth.forbidden': m.error_auth_forbidden,
+  'auth.deleted': m.error_auth_deleted,
   notFound: m.error_notFound,
   invalid: m.error_invalid,
   'record.changed': m.error_record_changed,
