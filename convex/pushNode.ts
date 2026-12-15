@@ -75,8 +75,11 @@ export const send = internalAction({
         })
       } else if (status === 429 || (status !== undefined && status >= 500)) {
         throw new Error(`push service answered ${status}`)
+      } else {
+        // Anything else (a bad key, a 400) won't get better by retrying, but
+        // the log says so: no address or name, only the answer.
+        console.error(`push refused: ${status ?? 'no answer code'}`)
       }
-      // Anything else (a bad key, a 400) won't get better by retrying.
     }
     return null
   },
