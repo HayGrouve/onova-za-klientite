@@ -1,10 +1,11 @@
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useLayoutEffect, useState } from 'react'
 import { CenteredMessage } from '#/components/centered-message'
 import { Button } from '#/components/ui/button'
 import { Spinner } from '#/components/ui/spinner'
 import { convexUrl } from '#/lib/env'
 import { loadLastSnapshot } from '#/lib/offline-store'
 import type { SavedSnapshot } from '#/lib/offline-store'
+import { removeStartText } from '#/lib/start-text'
 import { m } from '#/paraglide/messages.js'
 
 const OfflineApp = lazy(() =>
@@ -98,6 +99,10 @@ export function StartingUp() {
     const id = window.setTimeout(() => setSlow(true), left)
     return () => window.clearTimeout(id)
   }, [])
+
+  // On `/` the start text stands in for the spinner until the app knows who is
+  // there, or has the saved copy to show instead.
+  useLayoutEffect(() => removeStartText, [saved])
 
   useEffect(() => {
     if (!slow) return

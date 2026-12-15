@@ -1,5 +1,9 @@
 # The start page is public. Every other page is the signed-in app, which a
-# crawler only sees as a redirect to sign-in.
+# crawler only sees as a redirect to sign-in. The scripts, styles and icons the
+# start page is drawn with are open too, or a crawler sees it half empty.
 User-agent: *
 Allow: /$
+Allow: /assets/
+Allow: /favicon.ico
+Allow: /icon.svg
 Disallow: /
