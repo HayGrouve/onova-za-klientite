@@ -22,6 +22,7 @@ import { canPickContact } from '#/lib/contacts'
 import { runChange } from '#/lib/change'
 import { akauntUrl } from '#/lib/env'
 import { errorMessage } from '#/lib/errors'
+import { readExport } from '#/lib/export-data'
 import { buildExportZip } from '#/lib/export-zip'
 import { wipeSnapshots } from '#/lib/offline-store'
 import {
@@ -83,10 +84,10 @@ function ExportRow() {
   const download = async () => {
     setBusy(true)
     try {
-      const data = await convex.query(api.dataExport.all, {
-        businessId: business._id,
-      })
-      const zip = buildExportZip(data as Parameters<typeof buildExportZip>[0])
+      const data = await readExport((at) =>
+        convex.query(api.dataExport.page, { businessId: business._id, at }),
+      )
+      const zip = buildExportZip(data)
       const url = URL.createObjectURL(
         new Blob([zip.slice().buffer], {
           type: 'application/zip',

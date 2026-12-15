@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { api, internal } from './_generated/api'
 import { ANONYMOUS_CLIENT_NAME } from '../shared/clients'
+import { readExport } from '../src/lib/export-data'
 import { BUSINESS_TABLE_NAMES } from './lib/businessTables'
 import {
   OWNER,
@@ -370,6 +371,51 @@ describe('export', () => {
       expect(exported.tables[table]).toHaveLength(counts[table])
     }
     expect(exported.tables.jobs.length).toBeGreaterThan(0)
+
+    // Page by page it is the same export.
+    const paged = await readExport((at) =>
+      owner.query(api.dataExport.page, { businessId, at }),
+    )
+    expect(paged.business).toEqual(exported.business)
+    expect(paged.tables).toEqual(exported.tables)
+  })
+
+  it('goes through a table of any size, file links included', async () => {
+    const { t, owner, businessId, jobId } = await twoIvans()
+    const storageId = await storeBlob(t, 1, 'application/pdf')
+    await t.run(async (ctx) => {
+      const member = (await ctx.db.query('memberships').first())!
+      for (let index = 0; index < 620; index++) {
+        await ctx.db.insert('files', {
+          businessId,
+          jobId,
+          storageId,
+          kind: 'file',
+          name: `${index}.pdf`,
+          mimeType: 'application/pdf',
+          size: 1,
+          visibleToClient: false,
+          uploadedBy: member._id,
+        })
+      }
+    })
+    let asked = 0
+    const { tables } = await readExport((at) => {
+      asked++
+      return owner.query(api.dataExport.page, { businessId, at })
+    })
+    expect(new Set(tables.files.map((file) => file.name)).size).toBe(620)
+    expect(tables.files.every((file) => typeof file.url === 'string')).toBe(
+      true,
+    )
+    // One page a table, and two more for the files.
+    expect(asked).toBe(BUSINESS_TABLE_NAMES.length + 2)
+    await expect(
+      owner.query(api.dataExport.page, {
+        businessId,
+        at: { table: 'users', cursor: null },
+      }),
+    ).rejects.toThrow(/invalid/)
   })
 })
 

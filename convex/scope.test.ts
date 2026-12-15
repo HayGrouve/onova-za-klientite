@@ -39,6 +39,7 @@ const WORKER_READS: Record<string, string> = {
   'clients:search': 'forbidden',
   'clientsAdmin:findByPhones': 'forbidden',
   'dataExport:all': 'forbidden',
+  'dataExport:page': 'forbidden',
   'fields:list': 'settings',
   'files:list': 'their jobs and items; client files forbidden',
   'import:duplicatesByPhone': 'forbidden',
