@@ -154,6 +154,64 @@ describe('anonymize (Q11)', () => {
   })
 })
 
+describe("anonymize and the client's address on their jobs", () => {
+  const street = 'ул. Златовръх 12'
+
+  async function withAddress() {
+    const base = await twoIvans()
+    const { owner, businessId } = base
+    const clientId = await owner.mutation(api.clients.create, {
+      businessId,
+      name: 'Мария Колева',
+      address: street,
+    })
+    const jobId = await owner.mutation(api.jobs.create, {
+      businessId,
+      clientId,
+      title: 'Кухня',
+      notes: 'Втори етаж',
+    })
+    return { ...base, clientId, jobId }
+  }
+
+  it('goes from the job and from its search text; the job itself stays', async () => {
+    const { t, owner, businessId, clientId, jobId } = await withAddress()
+    expect((await getDoc(t, 'jobs', jobId)).address).toBe(street)
+    await owner.mutation(api.clientsAdmin.anonymize, { businessId, clientId })
+    const job = await getDoc(t, 'jobs', jobId)
+    expect(job.address).toBeUndefined()
+    expect(job).toMatchObject({ title: 'Кухня', notes: 'Втори етаж' })
+    const found = await owner.query(api.search.all, {
+      businessId,
+      query: 'Златовръх',
+    })
+    expect(JSON.stringify(found)).not.toContain(jobId)
+    await expectCachesFresh(t)
+  })
+
+  it('the one-time run does the same for clients anonymized before, and nobody else', async () => {
+    const { t, owner, businessId, clientId, jobId } = await withAddress()
+    const otherJobId = await owner.mutation(api.jobs.create, {
+      businessId,
+      clientId: (await owner.query(api.clients.list, { businessId })).find(
+        (client) => client.name === 'Иван Петров',
+      )!._id,
+      title: 'Маса',
+      address: 'бул. Витоша 1',
+    })
+    // As an anonymized client looked before: the job still has the address.
+    await t.run((ctx) => ctx.db.patch('clients', clientId, { anonymizedAt: 1 }))
+    const run = () =>
+      t.mutation(internal.clientsAdmin.clearAnonymizedAddresses, {})
+    expect(await run()).toBe(1)
+    const job = await getDoc(t, 'jobs', jobId)
+    expect(job.address).toBeUndefined()
+    expect(job.searchText).not.toContain('zlatovr')
+    expect((await getDoc(t, 'jobs', otherJobId)).address).toBe('бул. Витоша 1')
+    expect(await run()).toBe(0)
+  })
+})
+
 describe('anonymize leaves no name behind (M1)', () => {
   /** Every row of these tables, as text, to look for a name in. */
   async function dump(t: Awaited<ReturnType<typeof twoIvans>>['t']) {

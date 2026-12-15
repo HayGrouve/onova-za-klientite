@@ -2,6 +2,9 @@ import { v } from 'convex/values'
 import type { Doc, Id, TableNames } from './_generated/dataModel'
 import { ANONYMOUS_CLIENT_NAME } from '../shared/clients'
 import { logActivity } from './lib/activity'
+import { internal } from './_generated/api'
+import { internalMutation } from './_generated/server'
+import type { MutationCtx } from './_generated/server'
 import {
   businessMutation,
   businessQuery,
@@ -209,10 +212,23 @@ async function blankClientEvents(
 }
 
 /**
+ * Takes the address off a job (it was copied from the client, D3) and out of
+ * its search text, which also drops the client's old name from it.
+ */
+async function clearJobAddress(ctx: MutationCtx, job: Doc<'jobs'>) {
+  if (job.address !== undefined) {
+    await ctx.db.patch('jobs', job._id, { address: undefined })
+  }
+  const cleared = { ...job, address: undefined }
+  await setJobSearchText(ctx, cleared, await jobSearchText(ctx, cleared))
+}
+
+/**
  * Anonymize on request (GDPR, Q11): name, contacts, extra fields, consent,
- * the messages log and the client's own files go, and so do the names in the
- * client's own history and in the records merged into it. Jobs, money, items
- * and job files stay. It can't be undone.
+ * the messages log and the client's own files go, and so do the address on
+ * their jobs and the names in the client's own history and in the records
+ * merged into it. Jobs (their notes, fields and files too), money and items
+ * stay. It can't be undone.
  */
 export const anonymize = businessMutation({
   args: { clientId: v.id('clients') },
@@ -285,7 +301,7 @@ export const anonymize = businessMutation({
       .query('jobs')
       .withIndex('by_client', (q) => q.eq('clientId', clientId))
       .collect()) {
-      await setJobSearchText(ctx, job, await jobSearchText(ctx, job))
+      await clearJobAddress(ctx, job)
       // A series does not go on for an anonymized client.
       if (job.nextRepeatOn !== undefined) {
         await ctx.db.patch('jobs', job._id, { nextRepeatOn: undefined })
@@ -293,5 +309,44 @@ export const anonymize = businessMutation({
     }
     await logActivity(ctx, { type: 'client.anonymized', clientId })
     return null
+  },
+})
+
+const CLIENTS_PER_PAGE = 100
+
+/**
+ * One-time, run by hand and by nobody else (D130): takes the address off the
+ * jobs of clients anonymized before `anonymize` did it itself. It can't be
+ * undone, so it waits for the owner's word. Goes on page by page and returns
+ * how many jobs this page cleared; a second run finds none.
+ */
+export const clearAnonymizedAddresses = internalMutation({
+  args: { cursor: v.optional(v.union(v.string(), v.null())) },
+  returns: v.number(),
+  handler: async (ctx, { cursor }) => {
+    const page = await ctx.db
+      .query('clients')
+      .paginate({ cursor: cursor ?? null, numItems: CLIENTS_PER_PAGE })
+    let cleared = 0
+    for (const client of page.page) {
+      if (client.anonymizedAt === undefined) continue
+      const jobs = await ctx.db
+        .query('jobs')
+        .withIndex('by_client', (q) => q.eq('clientId', client._id))
+        .collect()
+      for (const job of jobs) {
+        if (job.address === undefined) continue
+        await clearJobAddress(ctx, job)
+        cleared += 1
+      }
+    }
+    if (!page.isDone) {
+      await ctx.scheduler.runAfter(
+        0,
+        internal.clientsAdmin.clearAnonymizedAddresses,
+        { cursor: page.continueCursor },
+      )
+    }
+    return cleared
   },
 })
