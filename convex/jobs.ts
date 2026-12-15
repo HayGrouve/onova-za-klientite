@@ -492,7 +492,8 @@ export const get = businessQuery({
         .collect()
     ).filter((event) => seesEvent(ctx.member, event))
     return {
-      job,
+      // A Worker sees the price, never what the work cost (D89).
+      job: worker ? { ...job, costCents: 0 } : job,
       client: client && {
         _id: client._id,
         name: client.name,

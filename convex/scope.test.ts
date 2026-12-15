@@ -1,7 +1,13 @@
 // @vitest-environment edge-runtime
 import { describe, expect, it } from 'vitest'
 import { api } from './_generated/api'
-import { addMember, assignJob, setupBusiness, setupConvex } from './test.setup'
+import {
+  addMember,
+  assignJob,
+  setupBusiness,
+  setupConvex,
+  getDoc,
+} from './test.setup'
 import type { TestConvex } from './test.setup'
 
 const TODAY = '2026-10-09'
@@ -190,6 +196,8 @@ describe('a Worker sees only their own work (D89)', () => {
       jobId: mine.jobId,
     })
     expect(page.job.balanceCents).toBe(6000)
+    expect((await getDoc(t, 'jobs', mine.jobId)).costCents).toBeGreaterThan(0)
+    expect(page.job.costCents).toBe(0)
     expect(page.costs).toEqual([])
     expect(page.timeline.some((event) => event.type.startsWith('cost.'))).toBe(
       false,
