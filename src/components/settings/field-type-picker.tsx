@@ -14,7 +14,11 @@ export const FIELD_TYPE_LABEL: Record<FieldType, () => string> = {
   photo: m.field_type_photo,
 }
 
-/** The eight field types as one wrapping row of toggles. */
+/**
+ * The field types as one wrapping row of toggles. "Photo" is not offered: no
+ * form shows such a field yet, so a new one would look broken (D137). A field
+ * that already has the type keeps it and shows it.
+ */
 export function FieldTypePicker({
   value,
   onChange,
@@ -35,11 +39,17 @@ export function FieldTypePicker({
       size="xl"
       className="w-full flex-wrap"
     >
-      {FIELD_TYPES.map((type) => (
-        <ToggleGroupItem key={type} value={type} disabled={isDisabled?.(type)}>
-          {FIELD_TYPE_LABEL[type]()}
-        </ToggleGroupItem>
-      ))}
+      {FIELD_TYPES.filter((type) => type !== 'photo' || value === 'photo').map(
+        (type) => (
+          <ToggleGroupItem
+            key={type}
+            value={type}
+            disabled={isDisabled?.(type)}
+          >
+            {FIELD_TYPE_LABEL[type]()}
+          </ToggleGroupItem>
+        ),
+      )}
     </ToggleGroup>
   )
 }
