@@ -1,9 +1,11 @@
 // @vitest-environment edge-runtime
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { api, internal } from './_generated/api'
 import { dateInSofia, sofiaTimeToUtc } from '../shared/dates'
 import { REPEAT_CHOICES, nextJobDate } from '../shared/repeat'
 import {
+  OWNER,
+  STRANGER,
   addMember,
   expectCachesFresh,
   getDoc,
@@ -33,6 +35,83 @@ async function weeklyJob() {
   })
   return { t, ...b, clientId, jobId }
 }
+
+describe('a run with a lot to do (D131)', () => {
+  /** `count` weekly jobs of one new business, all due on `dueDate`. */
+  async function weeklyJobs(
+    t: ReturnType<typeof setupConvex>,
+    identity: typeof OWNER,
+    count: number,
+    dueDate: string,
+  ) {
+    const b = await setupBusiness(t, identity)
+    for (let i = 0; i < count; i++) {
+      const jobId = await b.owner.mutation(api.jobs.create, {
+        businessId: b.businessId,
+        clientId: b.noClientId,
+        title: `Почистване ${i}`,
+        dueDate,
+      })
+      await b.owner.mutation(api.jobs.setRepeat, {
+        businessId: b.businessId,
+        jobId,
+        every: 1,
+        unit: 'week',
+      })
+    }
+    const jobs = () =>
+      t.run((ctx) =>
+        ctx.db
+          .query('jobs')
+          .withIndex('by_business', (q) => q.eq('businessId', b.businessId))
+          .collect(),
+      )
+    return { ...b, jobs }
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('goes on until every business has its jobs, on the same night', async () => {
+    const t = setupConvex()
+    const busy = await weeklyJobs(t, OWNER, 60, '2025-10-07')
+    const other = await weeklyJobs(t, STRANGER, 1, '2026-10-07')
+    await t.mutation(internal.repeat.run, { today: '2026-10-07' })
+    await t.finishAllScheduledFunctions(vi.runAllTimers)
+    expect((await other.jobs()).map((job) => job.dueDate)).toEqual([
+      '2026-10-07',
+      '2026-10-14',
+    ])
+    // Each series left a year behind gets one job, dated ahead, not 52.
+    const jobs = await busy.jobs()
+    expect(jobs).toHaveLength(120)
+    expect(jobs.slice(60).every((job) => job.dueDate === '2026-10-13')).toBe(
+      true,
+    )
+    await t.mutation(internal.repeat.run, { today: '2026-10-08' })
+    await t.finishAllScheduledFunctions(vi.runAllTimers)
+    expect(await busy.jobs()).toHaveLength(120)
+    await expectCachesFresh(t)
+  })
+
+  it('ends even when a full page of jobs cannot go on', async () => {
+    const t = setupConvex()
+    const stuck = await weeklyJobs(t, OWNER, 60, '2026-10-07')
+    const other = await weeklyJobs(t, STRANGER, 1, '2026-10-07')
+    // With no stage to start in, a series waits where it is.
+    await t.run(async (ctx) => {
+      for (const stage of stuck.stages) await ctx.db.delete('stages', stage._id)
+    })
+    await t.mutation(internal.repeat.run, { today: '2026-10-07' })
+    await t.finishAllScheduledFunctions(vi.runAllTimers)
+    expect(await stuck.jobs()).toHaveLength(60)
+    expect(await other.jobs()).toHaveLength(2)
+  })
+})
 
 describe('repeat (Q6)', () => {
   it('when the job’s date arrives, the next job is created one interval later', async () => {
@@ -378,6 +457,7 @@ describe('repeat (Q6)', () => {
       const shown = nextJobDate(
         { appointments: [], dueDate: '2026-10-07' },
         { every, unit },
+        '2026-10-07',
       )
       expect(
         await t.mutation(internal.repeat.run, { today: '2026-10-07' }),
@@ -403,7 +483,7 @@ describe('repeat (Q6)', () => {
           .withIndex('by_job', (q) => q.eq('jobId', jobId))
           .collect(),
       )
-      const shown = nextJobDate({ appointments }, { every, unit })
+      const shown = nextJobDate({ appointments }, { every, unit }, '2026-10-07')
       await t.mutation(internal.repeat.run, { today: '2026-10-07' })
       const nextId = (await getDoc(t, 'jobs', jobId)).repeat!.nextJobId!
       const next = await t.run((ctx) =>

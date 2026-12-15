@@ -10,10 +10,12 @@ import { useSubmit } from '#/components/money/use-submit'
 import { REPEAT_LABEL } from '#/components/setup/steps'
 import { Button, buttonVariants } from '#/components/ui/button'
 import { Panel, PanelBody } from '#/components/panel'
+import { useToday } from '#/hooks/use-today'
 import { useViewer } from '#/hooks/use-viewer'
 import { formatLongDay } from '#/i18n/dates'
 import { lower } from '#/i18n/words'
 import { m } from '#/paraglide/messages.js'
+import { addDays } from '../../../shared/dates'
 import {
   REPEAT_CHOICES,
   nextJobDate,
@@ -51,6 +53,8 @@ export function RepeatSection({
   const [choosing, setChoosing] = useState(false)
   const active = job.repeat && job.repeat.stoppedAt === undefined
   const dated = { appointments, dueDate: job.dueDate }
+  // The run is nightly, so a job whose date has passed gets its next one then.
+  const nextRun = addDays(useToday(), 1)
 
   return (
     <Panel title={m.repeat_title()} icon={RepeatIcon}>
@@ -62,7 +66,7 @@ export function RepeatSection({
             </span>
             <NextLine
               nextJobId={job.repeat.nextJobId}
-              date={nextJobDate(dated, job.repeat)}
+              date={nextJobDate(dated, job.repeat, nextRun)}
             />
           </div>
           <div className="w-full">
@@ -114,7 +118,7 @@ export function RepeatSection({
                 className="h-11 rounded-xl"
                 disabled={busy}
                 onClick={() => {
-                  const date = nextJobDate(dated, choice)
+                  const date = nextJobDate(dated, choice, nextRun)
                   if (!date) return toastError(m.repeat_needs_date())
                   void run(
                     () =>

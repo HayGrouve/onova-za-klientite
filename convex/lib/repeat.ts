@@ -2,7 +2,7 @@ import type { MutationCtx } from '../_generated/server'
 import type { Doc, Id } from '../_generated/dataModel'
 import { sofiaOffsetMinutes, sofiaTimeToUtc } from '../../shared/dates'
 import {
-  nextRepeatDate,
+  firstRepeatFrom,
   pickJobDate,
   repeatAnchorDay,
 } from '../../shared/repeat'
@@ -117,9 +117,15 @@ async function seriesClient(ctx: MutationCtx, job: Doc<'jobs'>) {
 /**
  * Creates the next job of a series one interval after this one: same client,
  * title, items, lines or price, address and extra fields, in the first New
- * stage. Idempotent: a job that already has its next job is left alone.
+ * stage. A series left behind gets its first date from `today` on, not one job
+ * for every date it missed (D131). Idempotent: a job that already has its next
+ * job is left alone.
  */
-export async function createNextInSeries(ctx: MutationCtx, job: Doc<'jobs'>) {
+export async function createNextInSeries(
+  ctx: MutationCtx,
+  job: Doc<'jobs'>,
+  today: string,
+) {
   if (!job.repeat || job.repeat.stoppedAt !== undefined) return null
   if (job.repeat.nextJobId) {
     if (job.nextRepeatOn !== undefined)
@@ -156,7 +162,7 @@ export async function createNextInSeries(ctx: MutationCtx, job: Doc<'jobs'>) {
   const stage = defaultStage(stages)
   if (!stage) return null
 
-  const date = nextRepeatDate(when.date, job.repeat)
+  const date = firstRepeatFrom(when.date, job.repeat, today)
   const now = Date.now()
   const nextId = await insertJob(ctx, {
     businessId: business._id,

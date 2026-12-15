@@ -2,7 +2,13 @@
 // The daily repeat run and the Job page both read the dates from here, so the
 // date the screen promises is the date the run creates.
 
-import { addDays, addMonths, dateInSofia, daysInMonth } from './dates'
+import {
+  addDays,
+  addMonths,
+  dateInSofia,
+  daysBetween,
+  daysInMonth,
+} from './dates'
 
 export type RepeatUnit = 'week' | 'month'
 export type RepeatInterval = {
@@ -67,6 +73,27 @@ export function nextRepeatDate(date: string, repeat: RepeatInterval) {
 }
 
 /**
+ * The first date of the series after `date` that is not before `from`: one
+ * interval on, or, when the series was left behind, its next day still ahead
+ * (D131). The dates it skips get no job: they have passed.
+ */
+export function firstRepeatFrom(
+  date: string,
+  repeat: RepeatInterval,
+  from: string,
+) {
+  let next = nextRepeatDate(date, repeat)
+  if (next >= from) return next
+  if (repeat.unit === 'week') {
+    const step = 7 * repeat.every
+    return addDays(next, Math.ceil(daysBetween(next, from) / step) * step)
+  }
+  const keep = { ...repeat, anchorDay: repeatAnchorDay(date, repeat) }
+  while (next < from) next = nextRepeatDate(next, keep)
+  return next
+}
+
+/**
  * A job's date for repeating (D41): its last appointment that is not
  * cancelled, else its due date, else none and the job can't repeat. The
  * appointment is returned too, because the next job copies its time of day.
@@ -82,14 +109,18 @@ export function pickJobDate<
   return job.dueDate ? { date: job.dueDate } : null
 }
 
-/** The date the next job in the series gets, or null when this job has no date. */
+/**
+ * The date the next job in the series gets when it is made on `from` or later,
+ * or null when this job has no date.
+ */
 export function nextJobDate(
   job: {
     appointments: readonly { start: number; cancelledAt?: number }[]
     dueDate?: string
   },
   repeat: RepeatInterval,
+  from: string,
 ) {
   const when = pickJobDate(job)
-  return when ? nextRepeatDate(when.date, repeat) : null
+  return when ? firstRepeatFrom(when.date, repeat, from) : null
 }
