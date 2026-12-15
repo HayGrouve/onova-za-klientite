@@ -145,6 +145,29 @@ describe('more clients than a list loads', () => {
       }),
     ).toEqual(['Яна Борисова'])
   })
+
+  it('also in another spelling, but not those of a merged client', async () => {
+    const { t, owner, businessId, clientId } = await manyClients()
+    const names = ['яна  борисова', 'ЯНА БОРИСОВА', 'Яна', 'Яна Борисова-Ко']
+    const asked = { businessId, names }
+    expect(await owner.query(api.import.existingNames, asked)).toEqual([
+      'яна  борисова',
+      'ЯНА БОРИСОВА',
+    ])
+    const into = await owner.mutation(api.clients.create, {
+      businessId,
+      name: 'Друга Клиентка',
+    })
+    await t.run((ctx) =>
+      ctx.db.patch('clients', clientId, { mergedIntoId: into }),
+    )
+    expect(
+      await owner.query(api.import.existingNames, {
+        businessId,
+        names: [...names, 'Яна Борисова'],
+      }),
+    ).toEqual([])
+  })
 })
 
 describe('a business whose clients all fit', () => {

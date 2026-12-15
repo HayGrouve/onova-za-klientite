@@ -25,6 +25,8 @@ import { CLIENT_LIST_MAX } from '../../../shared/search'
 const PREVIEW_FIRST = 5
 const PREVIEW_MAX = 14
 const LOOKUP_BATCH = 500
+/** A name is searched for, spelling by spelling, so fewer go at once. */
+const NAME_BATCH = 100
 
 type Phase =
   { name: 'ready' } | { name: 'running'; done: number; total: number }
@@ -78,11 +80,11 @@ export function PreviewStep({
             rows.flatMap((row) => (row.phones.length ? [] : [row.name])),
           ),
         ]
-        for (let i = 0; i < names.length; i += LOOKUP_BATCH) {
+        for (let i = 0; i < names.length; i += NAME_BATCH) {
           named.push(
             ...(await convex.query(api.import.existingNames, {
               businessId: business._id,
-              names: names.slice(i, i + LOOKUP_BATCH),
+              names: names.slice(i, i + NAME_BATCH),
             })),
           )
         }

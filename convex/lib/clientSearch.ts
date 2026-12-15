@@ -16,6 +16,7 @@ export async function findClients(
   businessId: Id<'businesses'>,
   text: string,
   limit: number,
+  read = READ,
 ): Promise<Array<Doc<'clients'>>> {
   const query = text.trim().slice(0, MAX_QUERY)
   const found = new Map<string, Doc<'clients'>>()
@@ -25,7 +26,7 @@ export async function findClients(
       .withSearchIndex('search', (q) =>
         q.search('searchText', variant).eq('businessId', businessId),
       )
-      .take(READ)
+      .take(read)
     for (const client of hits) {
       if (client.mergedIntoId === undefined) found.set(client._id, client)
     }
