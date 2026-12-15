@@ -1,7 +1,9 @@
 import { useBlocker } from '@tanstack/react-router'
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ComponentProps } from 'react'
 import { DiscardSheet } from '#/components/discard-sheet'
+import { useUnsaved } from '#/hooks/use-unsaved'
+import { holdReload } from '#/lib/reload-hold'
 
 /**
  * Guards a sheet that holds a form. The form reports whether it has unsaved
@@ -16,9 +18,18 @@ import { DiscardSheet } from '#/components/discard-sheet'
 export function useSheetGuard() {
   const dirty = useRef(false)
   const [pending, setPending] = useState<(() => void) | null>(null)
+  // Unsaved changes also hold the app's own reload (ADR 0010).
+  const release = useRef<() => void>(undefined)
   const setDirty = useCallback((next: boolean) => {
     dirty.current = next
+    if (next) {
+      release.current ??= holdReload()
+    } else {
+      release.current?.()
+      release.current = undefined
+    }
   }, [])
+  useEffect(() => () => setDirty(false), [setDirty])
   const close = useCallback((done: () => void) => {
     if (dirty.current) setPending(() => done)
     else done()
@@ -28,7 +39,7 @@ export function useSheetGuard() {
       open={pending !== null}
       onKeep={() => setPending(null)}
       onDiscard={() => {
-        dirty.current = false
+        setDirty(false)
         pending?.()
         setPending(null)
       }}
@@ -51,6 +62,7 @@ export function usePageGuard(
     'title' | 'body' | 'discardLabel' | 'keepLabel'
   >,
 ) {
+  useUnsaved(dirty)
   const released = useRef(false)
   const blocker = useBlocker({
     shouldBlockFn: useCallback(() => dirty && !released.current, [dirty]),

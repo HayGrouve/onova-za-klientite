@@ -20,6 +20,7 @@ import {
 } from '#/components/ui/field'
 import { Input } from '#/components/ui/input'
 import { ToggleGroup, ToggleGroupItem } from '#/components/ui/toggle-group'
+import { useUnsaved } from '#/hooks/use-unsaved'
 import { formatDay } from '#/i18n/dates'
 import { METHOD_LABEL } from '#/i18n/money'
 import { m } from '#/paraglide/messages.js'
@@ -57,6 +58,7 @@ export function RefundForm({
   const [method, setMethod] = useState<PaymentMethod>('cash')
   const [note, setNote] = useState('')
   const [tried, setTried] = useState(false)
+  useUnsaved(amount.trim() !== '' || note.trim() !== '' || date !== today)
   const source = sources[sourceIndex]
   const amountCents = parseMoney(amount)
   const over = amountCents !== null && amountCents > source.limitCents

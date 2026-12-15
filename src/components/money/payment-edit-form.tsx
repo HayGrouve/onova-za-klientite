@@ -21,6 +21,7 @@ import {
   FieldLabel,
 } from '#/components/ui/field'
 import { Input } from '#/components/ui/input'
+import { useUnsaved } from '#/hooks/use-unsaved'
 import { formatDay } from '#/i18n/dates'
 import { METHOD_LABEL } from '#/i18n/money'
 import { m } from '#/paraglide/messages.js'
@@ -57,6 +58,12 @@ export function PaymentEditForm({
   // A payment has a label (a deposit, say); a refund has a note.
   const originalText = (refund ? payment.note : payment.label) ?? ''
   const [text, setText] = useState(originalText)
+  useUnsaved(
+    amount !== moneyInputText(Math.abs(payment.amountCents)) ||
+      date !== payment.date ||
+      method !== payment.method ||
+      text !== originalText,
+  )
 
   const amountCents = parseMoney(amount)
   const { minCents, maxCents, why } = payment.range

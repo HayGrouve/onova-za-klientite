@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { api } from '../../../convex/_generated/api'
 import type { Id } from '../../../convex/_generated/dataModel'
 import { ListSkeleton } from '#/components/list-skeleton'
+import { ReloadNotice } from '#/components/offline/reload-notice'
 import { PaymentEditForm } from '#/components/money/payment-edit-form'
 import type { PaymentData } from '#/components/money/payment-edit-form'
 import { RemovePayment } from '#/components/money/remove-payment'
@@ -110,6 +111,7 @@ function PaymentSheetBody({
       <SheetHeader>
         <SheetTitle>{title}</SheetTitle>
       </SheetHeader>
+      <ReloadNotice />
       <div className="px-4 pb-6">
         {mode === 'edit' ? (
           <PaymentEditForm

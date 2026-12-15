@@ -9,6 +9,7 @@ import { Field, FieldGroup, FieldLabel } from '#/components/ui/field'
 import { Input } from '#/components/ui/input'
 import { Spinner } from '#/components/ui/spinner'
 import { useToday } from '#/hooks/use-today'
+import { useUnsaved } from '#/hooks/use-unsaved'
 import { m } from '#/paraglide/messages.js'
 
 /** A reminder for a client, job or item. The rule (Q5) only fills this in; saving is the person's call. */
@@ -34,6 +35,7 @@ export function ReminderForm({
   const today = useToday()
   const [date, setDate] = useState(initialDate)
   const [note, setNote] = useState(initialNote)
+  useUnsaved(date !== initialDate || note !== initialNote)
   return (
     <form
       className="flex flex-col gap-5"

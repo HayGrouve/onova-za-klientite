@@ -16,6 +16,7 @@ import { memo, useMemo, useState } from 'react'
 import { api } from '../../../convex/_generated/api'
 import { CancelReasonField } from '#/components/job/cancel-reason'
 import { formatMoment } from '#/components/job-row'
+import { ReloadNotice } from '#/components/offline/reload-notice'
 import { RuleReminderSheet } from '#/components/reminders/rule-reminder-sheet'
 import { ListExtras } from '#/components/list-extras'
 import { GROUP_DOT, StageBadge } from '#/components/stage-badge'
@@ -249,6 +250,7 @@ export function JobsBoard({
               })}
             </AlertDialogTitle>
           </AlertDialogHeader>
+          <ReloadNotice className="mx-0" />
           {/* Focus lands in the reason box (D121), where Enter does nothing,
               so a second Enter after the menu can't move the job. */}
           <CancelReasonField value={reason} onChange={setReason} />

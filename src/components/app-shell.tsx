@@ -41,6 +41,10 @@ import {
 import { useViewer } from '#/hooks/use-viewer'
 import { useOffline } from '#/hooks/use-connection'
 import { OfflineBanner } from '#/components/offline/offline-banner'
+import {
+  ReloadNotice,
+  useReloadOffered,
+} from '#/components/offline/reload-notice'
 import { Tip } from '#/components/tip'
 import { buttonVariants } from '#/components/ui/button'
 import { TooltipProvider } from '#/components/ui/tooltip'
@@ -98,11 +102,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       matches.find((match) => match.staticData.frame)?.pathname,
   })
   const offline = useOffline()
+  const reloadOffered = useReloadOffered()
   const nav = useNavEntries()
   useShortcuts()
 
   // Setup and "+" are full-screen flows of their own.
-  if (pathname === '/setup' || pathname === '/new') return <>{children}</>
+  if (pathname === '/setup' || pathname === '/new') {
+    return (
+      <>
+        <ReloadNotice className="mx-auto mt-2 w-[calc(100%-2rem)] max-w-[38rem]" />
+        {children}
+      </>
+    )
+  }
 
   const [today, jobs, clients, money] = nav
   return (
@@ -112,7 +124,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <Sidebar entries={nav} />
         <div className="mx-auto flex min-h-dvh w-full max-w-lg min-w-0 flex-col lg:max-w-none">
           <AppHeader />
-          {offline && <OfflineBanner />}
+          <ReloadNotice className="lg:mt-4" />
+          {offline && !reloadOffered && <OfflineBanner />}
           <main
             id="main"
             tabIndex={-1}

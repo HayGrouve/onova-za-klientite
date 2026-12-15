@@ -24,6 +24,7 @@ import { Input } from '#/components/ui/input'
 import { BottomSheet } from '#/components/bottom-sheet'
 import { Spinner } from '#/components/ui/spinner'
 import { ToggleGroup, ToggleGroupItem } from '#/components/ui/toggle-group'
+import { useUnsaved } from '#/hooks/use-unsaved'
 import { useViewer } from '#/hooks/use-viewer'
 import { GROUP_LABEL, GROUP_MEANING } from '#/i18n/groups'
 import { lower } from '#/i18n/words'
@@ -276,6 +277,10 @@ function StageForm({
     stage?.group ?? initialGroup ?? 'in_progress',
   )
   const [moveTo, setMoveTo] = useState<Id<'stages'> | null>(null)
+  useUnsaved(
+    name !== (stage?.name ?? '') ||
+      (stage !== undefined && group !== stage.group),
+  )
 
   const regroupBlocked =
     stage && canRegroupStage(stages, stage._id, group) === 'lastInGroup'

@@ -17,6 +17,7 @@ import { Input } from '#/components/ui/input'
 import { BottomSheet } from '#/components/bottom-sheet'
 import { Spinner } from '#/components/ui/spinner'
 import { Switch } from '#/components/ui/switch'
+import { useUnsaved } from '#/hooks/use-unsaved'
 import { runChange } from '#/lib/change'
 import { m } from '#/paraglide/messages.js'
 import { canChangeFieldType } from '../../../shared/fields'
@@ -76,6 +77,11 @@ function FieldDetails({
   const [name, setName] = useState(field.name)
   const [type, setType] = useState<FieldType>(field.type)
   const [showInList, setShowInList] = useState(field.showInList)
+  useUnsaved(
+    name !== field.name ||
+      type !== field.type ||
+      showInList !== field.showInList,
+  )
   return (
     <form
       className="flex flex-col gap-5"
@@ -145,6 +151,7 @@ function OptionsList({
   const addOption = useMutation(api.fields.addOption)
   const updateOption = useMutation(api.fields.updateOption)
   const [draft, setDraft] = useState('')
+  useUnsaved(draft.trim() !== '')
   const [busy, setBusy] = useState(false)
   const options = field.options ?? []
 
@@ -242,6 +249,7 @@ function OptionRow({
   onToggleArchived: () => Promise<void>
 }) {
   const [text, setText] = useState(name)
+  useUnsaved(text !== name)
   const commit = () => {
     const next = text.trim()
     if (!next) setText(name)

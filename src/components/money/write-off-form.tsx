@@ -7,6 +7,7 @@ import { Button } from '#/components/ui/button'
 import { Field, FieldGroup, FieldLabel } from '#/components/ui/field'
 import { Input } from '#/components/ui/input'
 import { Spinner } from '#/components/ui/spinner'
+import { useUnsaved } from '#/hooks/use-unsaved'
 import { m } from '#/paraglide/messages.js'
 import { formatMoney } from '../../../shared/money'
 
@@ -25,6 +26,7 @@ export function WriteOffForm({
   const writeOff = useMutation(api.jobs.writeOff)
   const { busy, run } = useSubmit(onDone)
   const [note, setNote] = useState('')
+  useUnsaved(note.trim() !== '')
   return (
     <form
       className="flex flex-col gap-5"

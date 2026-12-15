@@ -26,6 +26,7 @@ The design doc says: view offline, edit online. Today's jobs, client contacts an
   - Offline is decided from three signals: the browser's `online`/`offline` events, Convex's `useConvexConnectionState()`, and a 2–3 s debounce so a phone waking up doesn't flash a banner.
   - Editing controls are disabled offline with a plain message: "Без връзка. Може да разглеждате, но не и да променяте."
   - If the websocket stays down for 15 s after the browser reports `online`, the app reloads. This guards against a known hang, [convex-js#181](https://github.com/get-convex/convex-js/issues/181).
+  - Amended (D128): the reload waits while something is unsaved or being sent, and is offered as a button instead.
 - **Offline rendering doesn't wait for auth.** The cached view uses the last signed-in user id, because Clerk's web SDK can't load offline.
 
 ## Consequences
