@@ -756,6 +756,7 @@ Risky bits to try early, in a throwaway branch or the first PR that can reach th
   - deleting a business: the Owner types its name (D124).
   - a month calendar on Today, with "+" on a chosen day (D125).
   - the move to the shared Акаунт (#54, 25 Nov 2026): production at https://klientite.onovaza.com on the "онова за" Clerk production instance, the old host redirecting there (D50, ADR 0012).
+  - a reliability pass (Dec 2026, D128–D138): unsaved work survives a hung connection and a newer version of the record, the nightly repeat run goes through every series, and long client lists, closed jobs and exports are no longer cut short without a word.
 - **Next, with the owner:**
   1. The real-device spikes: push on Android and an installed iPhone app (spike 3), sharing the summary to Viber and contact import (spike 4), an airplane-mode cold start (spike 5).
   2. A real `VAPID_SUBJECT` on production (now `mailto:push@example.com`): the operator's contact address that push services see, not something each user sets.
