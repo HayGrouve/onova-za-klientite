@@ -30,11 +30,13 @@ const WORKER_READS: Record<string, string> = {
   'calendar:month': 'their jobs and appointments, no reminders (D125)',
   'clients:get': 'only through their jobs, without money',
   'clients:list': 'only the clients of their jobs, without money',
+  'clients:search': 'forbidden',
   'clientsAdmin:findByPhones': 'forbidden',
   'dataExport:all': 'forbidden',
   'fields:list': 'settings',
   'files:list': 'their jobs and items; client files forbidden',
   'import:duplicatesByPhone': 'forbidden',
+  'import:existingNames': 'forbidden',
   'items:byClient': 'forbidden',
   'items:get': 'only through their jobs',
   'jobs:board': 'their jobs, no totals',
@@ -401,6 +403,12 @@ describe('a Worker sees only their own work (D89)', () => {
     const { worker, businessId, mine } = await workerBusiness(t)
     await expect(
       worker.query(api.newJob.context, { businessId }),
+    ).rejects.toThrow(/auth.forbidden/)
+    await expect(
+      worker.query(api.clients.search, { businessId, query: 'Иван' }),
+    ).rejects.toThrow(/auth.forbidden/)
+    await expect(
+      worker.query(api.import.existingNames, { businessId, names: ['Иван'] }),
     ).rejects.toThrow(/auth.forbidden/)
     await expect(
       worker.query(api.clientsAdmin.findByPhones, {

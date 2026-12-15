@@ -18,10 +18,10 @@ import { InputGroup, InputGroupInput } from '#/components/ui/input-group'
 import { BottomSheet } from '#/components/bottom-sheet'
 import { Spinner } from '#/components/ui/spinner'
 import { ToggleGroup, ToggleGroupItem } from '#/components/ui/toggle-group'
+import { useClientSearch } from '#/hooks/use-client-search'
 import { useViewer } from '#/hooks/use-viewer'
 import { lower } from '#/i18n/words'
 import { m } from '#/paraglide/messages.js'
-import { asCandidate, searchClients } from '../../shared/search'
 
 /** Merge a duplicate into another client, or anonymize on request (GDPR). */
 export function ClientAdmin({
@@ -107,13 +107,11 @@ function MergePicker({
   const { busy, run } = useSubmit(onDone)
   const [query, setQuery] = useState('')
   const [intoId, setIntoId] = useState<Id<'clients'> | null>(null)
+  const { hits, searching } = useClientSearch(clients, query, 25)
   if (!clients) return <ListSkeleton />
-  const candidates = clients
+  const shown = (query.trim() ? hits : clients)
     .filter((item) => !item.isNoClient && item._id !== client._id)
-    .map(asCandidate)
-  const shown = query.trim()
-    ? searchClients(candidates, query, 20)
-    : candidates.slice(0, 20)
+    .slice(0, 20)
   // Only a client in view can be merged into: what is chosen is what is seen.
   const chosen = shown.find((item) => item._id === intoId)
   return (
@@ -143,6 +141,11 @@ function MergePicker({
           onChange={(event) => setQuery(event.target.value)}
         />
       </InputGroup>
+      {query.trim() !== '' && shown.length === 0 && (
+        <p role="status" className="text-sm text-muted-foreground">
+          {searching ? m.clients_searching() : m.clients_no_match()}
+        </p>
+      )}
       <ToggleGroup
         aria-label={m.client_merge_title()}
         value={intoId ? [intoId] : []}

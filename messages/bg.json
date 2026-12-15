@@ -323,6 +323,8 @@
   "clients_owes": "Дължи: {amount}",
   "clients_credit": "Предплатено: {amount}",
   "clients_no_match": "Няма съвпадения.",
+  "clients_searching": "Търси се…",
+  "clients_list_cut": "Първите {count} по азбучен ред. Останалите се намират с търсене.",
   "client_call": "Обади се",
   "client_viber": "Viber",
   "client_edit": "Промени",

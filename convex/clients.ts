@@ -1,5 +1,6 @@
 import { v } from 'convex/values'
 import type { Doc, Id } from './_generated/dataModel'
+import { CLIENT_LIST_MAX } from '../shared/search'
 import { isOpenGroup } from '../shared/stages'
 import { owedCents } from '../shared/board'
 import { logActivity } from './lib/activity'
@@ -10,6 +11,7 @@ import {
   requireRole,
 } from './lib/auth'
 import { fail } from './lib/errors'
+import { findClients } from './lib/clientSearch'
 import {
   clientFields,
   createClient,
@@ -124,77 +126,105 @@ export const update = businessMutation({
   },
 })
 
+const vClientRow = v.object({
+  _id: v.id('clients'),
+  name: v.string(),
+  kind: v.union(v.literal('person'), v.literal('company')),
+  isNoClient: v.boolean(),
+  phone: v.optional(v.string()),
+  creditCents: v.number(),
+  owedCents: v.number(),
+  openJobs: v.number(),
+  /** Values of the client fields marked "show in list". */
+  listExtra: v.optional(vExtra),
+})
+
 /**
  * Every client, by name, with what they owe and hold in credit. "No client"
  * comes last. A Worker gets only the clients of their jobs, without money (D89).
+ * At most `CLIENT_LIST_MAX`; `search` finds the rest (D133).
  */
 export const list = businessQuery({
   args: {},
-  returns: v.array(
-    v.object({
-      _id: v.id('clients'),
-      name: v.string(),
-      kind: v.union(v.literal('person'), v.literal('company')),
-      isNoClient: v.boolean(),
-      phone: v.optional(v.string()),
-      creditCents: v.number(),
-      owedCents: v.number(),
-      openJobs: v.number(),
-      /** Values of the client fields marked "show in list". */
-      listExtra: v.optional(vExtra),
-    }),
-  ),
+  returns: v.array(vClientRow),
   handler: async (ctx) => {
-    const businessId = ctx.business._id
     if (isWorker(ctx.member)) return await workerClients(ctx)
     const clients = await ctx.db
       .query('clients')
-      .withIndex('by_business_name', (q) => q.eq('businessId', businessId))
-      .take(2000)
-    // What each client owes: one pass over the jobs that owe.
-    const owing = await ctx.db
-      .query('jobs')
-      .withIndex('by_business_owes', (q) =>
-        q.eq('businessId', businessId).eq('owes', true),
+      .withIndex('by_business_name', (q) =>
+        q.eq('businessId', ctx.business._id),
       )
-      .collect()
-    const owed = new Map<string, number>()
-    for (const job of owing)
-      owed.set(job.clientId, (owed.get(job.clientId) ?? 0) + job.balanceCents)
-    const open = new Map<string, number>()
-    for (const group of ['new', 'in_progress'] as const) {
-      const jobs = await ctx.db
-        .query('jobs')
-        .withIndex('by_business_group_due', (q) =>
-          q.eq('businessId', businessId).eq('stageGroup', group),
-        )
-        .collect()
-      for (const job of jobs)
-        open.set(job.clientId, (open.get(job.clientId) ?? 0) + 1)
-    }
-    const shown = await listFieldIds(ctx, businessId, 'client')
-    return clients
-      .filter((client) => client.mergedIntoId === undefined)
-      .sort((a, b) =>
-        a.isNoClient === b.isNoClient
-          ? a.name.localeCompare(b.name, 'bg')
-          : a.isNoClient
-            ? 1
-            : -1,
-      )
-      .map((client) => ({
-        _id: client._id,
-        name: client.name,
-        kind: client.kind,
-        isNoClient: client.isNoClient,
-        phone: client.phones.at(0)?.e164,
-        creditCents: client.creditCents,
-        owedCents: owed.get(client._id) ?? 0,
-        openJobs: open.get(client._id) ?? 0,
-        listExtra: listExtra(client.extra, shown),
-      }))
+      // Merged ones don't count, so a full list means there are more.
+      // eslint-disable-next-line @convex-dev/no-filter-in-query
+      .filter((q) => q.eq(q.field('mergedIntoId'), undefined))
+      .take(CLIENT_LIST_MAX)
+    return await clientRows(ctx, clients)
   },
 })
+
+/** Most rows a search answers with: past that, the words need to be narrower. */
+const SEARCH_MAX = 50
+
+/**
+ * Clients by name or phone, as `list` shows them, from the whole business:
+ * for a list longer than `CLIENT_LIST_MAX`, whose end the browser doesn't
+ * have (D133).
+ */
+export const search = businessQuery({
+  args: { query: v.string() },
+  returns: v.array(vClientRow),
+  handler: async (ctx, { query }) => {
+    requireRole(ctx.member, 'manager')
+    const clients = await findClients(ctx, ctx.business._id, query, SEARCH_MAX)
+    return clients.length ? await clientRows(ctx, clients) : []
+  },
+})
+
+/** Clients as the list shows them, by name, with "No client" last. */
+async function clientRows(ctx: ScopedCtx, clients: Array<Doc<'clients'>>) {
+  const businessId = ctx.business._id
+  // What each client owes: one pass over the jobs that owe.
+  const owing = await ctx.db
+    .query('jobs')
+    .withIndex('by_business_owes', (q) =>
+      q.eq('businessId', businessId).eq('owes', true),
+    )
+    .collect()
+  const owed = new Map<string, number>()
+  for (const job of owing)
+    owed.set(job.clientId, (owed.get(job.clientId) ?? 0) + job.balanceCents)
+  const open = new Map<string, number>()
+  for (const group of ['new', 'in_progress'] as const) {
+    const jobs = await ctx.db
+      .query('jobs')
+      .withIndex('by_business_group_due', (q) =>
+        q.eq('businessId', businessId).eq('stageGroup', group),
+      )
+      .collect()
+    for (const job of jobs)
+      open.set(job.clientId, (open.get(job.clientId) ?? 0) + 1)
+  }
+  const shown = await listFieldIds(ctx, businessId, 'client')
+  return clients
+    .sort((a, b) =>
+      a.isNoClient === b.isNoClient
+        ? a.name.localeCompare(b.name, 'bg')
+        : a.isNoClient
+          ? 1
+          : -1,
+    )
+    .map((client) => ({
+      _id: client._id,
+      name: client.name,
+      kind: client.kind,
+      isNoClient: client.isNoClient,
+      phone: client.phones.at(0)?.e164,
+      creditCents: client.creditCents,
+      owedCents: owed.get(client._id) ?? 0,
+      openJobs: open.get(client._id) ?? 0,
+      listExtra: listExtra(client.extra, shown),
+    }))
+}
 
 /** The clients of a Worker's jobs, as `list` shows them, with no money. */
 async function workerClients(ctx: ScopedCtx) {

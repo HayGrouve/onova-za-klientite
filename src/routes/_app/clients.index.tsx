@@ -23,13 +23,13 @@ import {
   InputGroupAddon,
   InputGroupInput,
 } from '#/components/ui/input-group'
+import { useClientSearch } from '#/hooks/use-client-search'
 import { useUrlText } from '#/hooks/use-url-text'
 import { useViewer } from '#/hooks/use-viewer'
 import { useWide } from '#/hooks/use-wide'
 import { m } from '#/paraglide/messages.js'
 import { formatMoney } from '../../../shared/money'
 import { formatPhone } from '../../../shared/phone-format'
-import { asCandidate, searchClients } from '../../../shared/search'
 import {
   nextSort,
   parseSortSearch,
@@ -92,11 +92,8 @@ function ClientsPage() {
   const wide = useWide()
   const { words } = business
 
-  const shown = !clients
-    ? []
-    : query.trim()
-      ? searchClients(clients.map(asCandidate), query, 200)
-      : clients
+  const { cut, hits, searching } = useClientSearch(clients, query, 200)
+  const shown = query.trim() ? hits : (clients ?? [])
   const real = clients?.filter((client) => !client.isNoClient) ?? []
 
   return (
@@ -134,12 +131,14 @@ function ClientsPage() {
           </div>
           {!query && (
             <p className="px-4 pb-1 text-sm text-muted-foreground">
-              {m.count({ label: words.client.plural, count: real.length })}
+              {cut
+                ? m.clients_list_cut({ count: real.length })
+                : m.count({ label: words.client.plural, count: real.length })}
             </p>
           )}
           {shown.length === 0 ? (
             <p className="px-4 py-6 text-center text-muted-foreground">
-              {m.clients_no_match()}
+              {searching ? m.clients_searching() : m.clients_no_match()}
             </p>
           ) : wide ? (
             <ClientsTable

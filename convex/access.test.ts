@@ -194,6 +194,7 @@ const FIXTURES: Record<string, (ids: Ids) => Record<string, unknown>> = {
   'dataExport:all': () => ({}),
   'clients:get': (ids) => ({ clientId: ids.clientId }),
   'clients:list': () => ({}),
+  'clients:search': () => ({ query: 'Иван' }),
   'clients:update': (ids) => ({ clientId: ids.clientId, name: 'Друг' }),
   'costs:add': (ids) => ({
     jobId: ids.jobId,
@@ -250,6 +251,7 @@ const FIXTURES: Record<string, (ids: Ids) => Record<string, unknown>> = {
   'money:headline': () => ({ month: '2026-10' }),
   'money:summary': () => ({ month: '2026-10' }),
   'newJob:context': () => ({}),
+  'import:existingNames': () => ({ names: ['Иван'] }),
   'newJob:save': (ids) => ({
     client: { kind: 'existing', clientId: ids.clientId },
     title: 'Нова',
@@ -339,6 +341,8 @@ const NO_RECORD_IDS = new Set([
   'businesses:updateProfile',
   'services:add',
   'clients:list',
+  'clients:search',
+  'import:existingNames',
   'fields:list',
   'jobs:list',
   'jobs:board',

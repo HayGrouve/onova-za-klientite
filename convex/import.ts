@@ -79,6 +79,30 @@ async function phoneExists(
   return row !== null
 }
 
+/**
+ * Which of these names (at most 500) a client already has, spelled the same:
+ * for a business with more clients than the list loads (D133).
+ */
+export const existingNames = businessQuery({
+  args: { names: v.array(v.string()) },
+  returns: v.array(v.string()),
+  handler: async (ctx, args) => {
+    requireRole(ctx.member, 'manager')
+    if (args.names.length > MAX_LOOKUP) fail('invalid', { field: 'names' })
+    const found: string[] = []
+    for (const name of new Set(args.names)) {
+      const client = await ctx.db
+        .query('clients')
+        .withIndex('by_business_name', (q) =>
+          q.eq('businessId', ctx.business._id).eq('name', name),
+        )
+        .first()
+      if (client) found.push(name)
+    }
+    return found
+  },
+})
+
 /** Which of these numbers (E.164, at most 500) already belong to a client. */
 export const duplicatesByPhone = businessQuery({
   args: { phones: v.array(v.string()) },
