@@ -340,7 +340,8 @@ export function ClientForm({
             name="note"
             rows={3}
             className="rounded-xl"
-            maxLength={5000}
+            // A merged client's note can be longer (D136).
+            maxLength={Math.max(5000, client?.note?.length ?? 0)}
             value={note}
             onChange={(event) => setNote(event.target.value)}
           />

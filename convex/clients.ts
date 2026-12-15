@@ -16,6 +16,7 @@ import {
   clientFields,
   createClient,
   normalizePhones,
+  roomOn,
   syncPhones,
   vCreateClientArgs,
 } from './lib/clientWrite'
@@ -83,13 +84,15 @@ export const update = businessMutation({
     if (args.name !== undefined)
       patch.name = requiredText(args.name, 'name', 120)
     if (args.kind !== undefined) patch.kind = args.kind
-    if (args.phones !== undefined) patch.phones = normalizePhones(args.phones)
+    const room = roomOn(client)
+    if (args.phones !== undefined)
+      patch.phones = normalizePhones(args.phones, room.phones)
     if (args.email !== undefined)
       patch.email = optionalText(args.email, 'email', 200)
     if (args.address !== undefined)
       patch.address = optionalText(args.address, 'address', 500)
     if (args.note !== undefined)
-      patch.note = optionalText(args.note, 'note', 5000)
+      patch.note = optionalText(args.note, 'note', room.note)
     if (args.preferredChannel !== undefined)
       patch.preferredChannel = args.preferredChannel
     if (args.extra !== undefined) {

@@ -16,11 +16,23 @@ export const vPhoneInput = v.object({
 })
 
 const MAX_PHONES = 5
+const MAX_NOTE = 5000
+
+/**
+ * The most phones and note text an edit may leave on a client. A merge joins
+ * both clients' phones and notes, so it can leave more than a form adds: such
+ * a client keeps what it has, and only may not grow further (D136).
+ */
+export const roomOn = (client: Pick<Doc<'clients'>, 'phones' | 'note'>) => ({
+  phones: Math.max(MAX_PHONES, client.phones.length),
+  note: Math.max(MAX_NOTE, client.note?.length ?? 0),
+})
 
 export function normalizePhones(
   phones: Array<{ number: string; label?: string }>,
+  most = MAX_PHONES,
 ) {
-  if (phones.length > MAX_PHONES) fail('invalid', { field: 'phones' })
+  if (phones.length > most) fail('invalid', { field: 'phones' })
   const seen = new Set<string>()
   const result: Doc<'clients'>['phones'] = []
   for (const phone of phones) {
@@ -87,7 +99,7 @@ export async function createClient(
     phones: normalizePhones(args.phones ?? []),
     email: optionalText(args.email, 'email', 200),
     address: optionalText(args.address, 'address', 500),
-    note: optionalText(args.note, 'note', 5000),
+    note: optionalText(args.note, 'note', MAX_NOTE),
     preferredChannel: args.preferredChannel,
     consent: {},
     extra: await mergeExtra(ctx, ctx.business._id, 'client', args.extra),

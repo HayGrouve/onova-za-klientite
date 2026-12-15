@@ -105,6 +105,48 @@ describe('duplicates and merge', () => {
     await expectCachesFresh(t)
   })
 
+  it('a client holding more than a form adds can still be edited', async () => {
+    const t = setupConvex()
+    const { owner, businessId } = await setupBusiness(t)
+    const full = (name: string, from: number) =>
+      owner.mutation(api.clients.create, {
+        businessId,
+        name,
+        phones: [0, 1, 2, 3].map((n) => ({ number: `088812345${from + n}` })),
+        note: name.repeat(1000),
+      })
+    const into = await full('Иван', 0)
+    await owner.mutation(api.clientsAdmin.merge, {
+      businessId,
+      fromId: await full('Петър', 4),
+      intoId: into,
+    })
+    const merged = await getDoc(t, 'clients', into)
+    expect(merged.phones).toHaveLength(8)
+    expect(merged.note!.length).toBeGreaterThan(5000)
+
+    // The whole form comes back with one thing changed.
+    const phones = merged.phones.map((phone) => ({ number: phone.e164 }))
+    const edit = (patch: { phones?: typeof phones; note?: string }) =>
+      owner.mutation(api.clients.update, {
+        businessId,
+        clientId: into,
+        name: 'Иван Нов',
+        phones,
+        note: merged.note,
+        ...patch,
+      })
+    await edit({})
+    expect((await getDoc(t, 'clients', into)).name).toBe('Иван Нов')
+    // No more than it has, and once under the limit, the limit holds again.
+    await expect(
+      edit({ phones: [...phones, { number: '0888 999 999' }] }),
+    ).rejects.toThrow(/invalid/)
+    await expect(edit({ note: merged.note + '!' })).rejects.toThrow(/invalid/)
+    await edit({ phones: phones.slice(0, 2), note: 'Кратка' })
+    await expect(edit({ phones })).rejects.toThrow(/invalid/)
+  })
+
   it('"No client" is never merged', async () => {
     const { owner, businessId, noClientId, first } = await twoIvans()
     await expect(
