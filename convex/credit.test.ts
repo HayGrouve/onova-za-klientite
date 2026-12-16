@@ -1,6 +1,6 @@
 // @vitest-environment edge-runtime
 import fc from 'fast-check'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { api, internal } from './_generated/api'
 import type { Id } from './_generated/dataModel'
 import { checkCreditPage } from './lib/ledger'
@@ -12,6 +12,19 @@ import {
   setupConvex,
 } from './test.setup'
 import type { TestConvex } from './test.setup'
+
+// Set to make every page of a long client's check fail.
+const longPages = vi.hoisted(() => ({ fail: false }))
+vi.mock('./lib/ledger', async (load) => {
+  const ledger = await load<{ checkCreditPage: typeof checkCreditPage }>()
+  return {
+    ...ledger,
+    checkCreditPage: (...args: Parameters<typeof checkCreditPage>) => {
+      if (longPages.fail) throw new Error('Changed while the mutation was run')
+      return ledger.checkCreditPage(...args)
+    },
+  }
+})
 
 // A client's credit moves by the difference of each change (ADR 0013). These
 // tests hold it against a full recount (`computeClientCache`), which the app
@@ -295,6 +308,13 @@ async function withPayments(count: number) {
   return { ...env, clientId, total }
 }
 
+/** The answer of a `credit:check` that went through everyone. */
+async function finished(t: TestConvex, args: { repair?: boolean }) {
+  const result = await t.action(internal.credit.check, args)
+  if (!result.done) throw new Error(result.message)
+  return result
+}
+
 describe('credit:check', () => {
   it('finds every total right after real changes, and changes nothing', async () => {
     const env = await setup()
@@ -306,13 +326,8 @@ describe('credit:check', () => {
       await apply(env, step)
     }
     const before = await env.t.run((ctx) => ctx.db.query('clients').collect())
-    const result = await env.t.action(internal.credit.check, {})
-    expect(result).toEqual({
-      checked: before.length,
-      wrong: [],
-      unfinished: [],
-      cursor: null,
-    })
+    const result = await finished(env.t, {})
+    expect(result).toEqual({ done: true, checked: before.length, wrong: [] })
     expect(await env.t.run((ctx) => ctx.db.query('clients').collect())).toEqual(
       before,
     )
@@ -340,22 +355,20 @@ describe('credit:check', () => {
     const wrong = [
       { clientId: clientIds[1], storedCents: 877, countedCents: 600 },
     ]
-    expect((await t.action(internal.credit.check, {})).wrong).toEqual(wrong)
+    expect((await finished(t, {})).wrong).toEqual(wrong)
     expect(await stored(t, clientIds[1])).toBe(877)
-    const repaired = await t.action(internal.credit.check, { repair: true })
+    const repaired = await finished(t, { repair: true })
     expect(repaired.wrong).toEqual(wrong)
     expect(await stored(t, clientIds[1])).toBe(600)
-    expect(
-      (await t.action(internal.credit.check, { repair: true })).wrong,
-    ).toEqual([])
+    expect((await finished(t, { repair: true })).wrong).toEqual([])
     await expectCachesFresh(t)
   })
 
   it('recounts a long history in pages, and leaves nothing behind', async () => {
     const { t, clientId, total } = await withPayments(1_100)
-    expect((await t.action(internal.credit.check, {})).wrong).toEqual([])
+    expect((await finished(t, {})).wrong).toEqual([])
     await setCredit(t, clientId, 5)
-    const result = await t.action(internal.credit.check, { repair: true })
+    const result = await finished(t, { repair: true })
     expect(result.wrong).toEqual([
       { clientId, storedCents: 5, countedCents: total },
     ])
@@ -363,6 +376,88 @@ describe('credit:check', () => {
     expect(
       await t.run((ctx) => ctx.db.query('creditChecks').collect()),
     ).toEqual([])
+  })
+})
+
+describe('a credit:check that stops early', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  /** Thirty more clients with no payments, the last with a wrong total. */
+  async function many() {
+    const env = await setup()
+    const ids = await env.t.run(async (ctx) => {
+      const { _id, _creationTime, ...client } = (await ctx.db.get(
+        'clients',
+        env.clientIds[0],
+      ))!
+      const added: Array<Id<'clients'>> = []
+      for (let n = 0; n < 30; n++) {
+        added.push(
+          await ctx.db.insert('clients', {
+            ...client,
+            creditCents: n === 29 ? 5 : 0,
+          }),
+        )
+      }
+      return added
+    })
+    return { ...env, lastId: ids[29] }
+  }
+  const argsOf = (command: string) =>
+    JSON.parse(/'(.*)'/.exec(command)![1]) as {
+      repair?: boolean
+      cursor?: string
+    }
+
+  it('says it isn’t done, in a shape no finished one has, and how to go on', async () => {
+    const { t, lastId } = await many()
+    let now = Date.now()
+    vi.spyOn(Date, 'now').mockImplementation(() => (now += 5 * 60 * 1000))
+    const part = await t.action(internal.credit.check, { repair: true })
+    vi.restoreAllMocks()
+    expect(part).toEqual({
+      done: false,
+      message: expect.stringContaining('NOT FINISHED'),
+      stopped: 'time',
+      checkedSoFar: 20,
+      wrongSoFar: [],
+      goOnWith: expect.stringContaining('npx convex run credit:check'),
+    })
+    expect(part).not.toHaveProperty('wrong')
+    if (part.done) return
+    const args = argsOf(part.goOnWith)
+    expect(args).toEqual({ repair: true, cursor: expect.any(String) })
+    const rest = await t.action(internal.credit.check, args)
+    expect(rest).toMatchObject({
+      done: true,
+      wrong: [{ clientId: lastId, storedCents: 5, countedCents: 0 }],
+    })
+    expect(await stored(t, lastId)).toBe(0)
+  })
+
+  it('goes on from the client it couldn’t finish, not past them', async () => {
+    const { t, clientId } = await withPayments(1_100)
+    await setCredit(t, clientId, 5)
+    // Every try meets a change, the way it goes when payments never stop.
+    longPages.fail = true
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    vi.useFakeTimers()
+    try {
+      const running = t.action(internal.credit.check, {})
+      await vi.runAllTimersAsync()
+      const part = await running
+      expect(part).toMatchObject({ done: false, stopped: 'changes' })
+      if (part.done) return
+      longPages.fail = false
+      vi.useRealTimers()
+      const rest = await t.action(internal.credit.check, argsOf(part.goOnWith))
+      expect(rest).toMatchObject({ done: true, wrong: [{ clientId }] })
+    } finally {
+      longPages.fail = false
+      vi.useRealTimers()
+    }
   })
 })
 
