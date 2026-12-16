@@ -12,7 +12,7 @@ import { readJobCounts } from './jobCounts'
  *
  * Nothing is counted when something is added: the jobs are in `jobCounts`
  * (D105), the files in `businesses.storageBytes`, and the clients in
- * `clientCounts`, which `addedClient` keeps. A mutation that adds reads these
+ * `clientCounts`, which `addedClients` keeps. A mutation that adds reads these
  * numbers for all the businesses and writes one of them, so two at the same
  * moment, also in two businesses, can't both take the last place: Convex runs
  * the second one again.
@@ -138,25 +138,37 @@ export async function startClientCount(
 }
 
 /**
- * A client was just inserted. A business from before the counts gets its count
- * here, with its first new client. Until that count is done its limit is not
- * enforced in full.
+ * These clients of one business were just inserted. A business from before the
+ * counts gets its count here, with its first new client. Until that count is
+ * done its limit is not enforced in full.
  */
-export async function addedClient(ctx: MutationCtx, clientId: Id<'clients'>) {
-  const client = (await ctx.db.get('clients', clientId))!
-  const { businessId } = client
+export async function addedClients(
+  ctx: MutationCtx,
+  businessId: Id<'businesses'>,
+  clientIds: Array<Id<'clients'>>,
+) {
+  if (clientIds.length === 0) return
   const row = await findCount(ctx, businessId)
   if (!row || (row.clients === undefined && isAbandoned(row.recount))) {
     await startRecount(ctx, businessId)
     return
   }
   const { recount } = row
+  // Usually the pages of a recount have yet to come to them, and count them then.
+  let passed = 0
+  if (recount) {
+    for (const clientId of clientIds) {
+      const client = (await ctx.db.get('clients', clientId))!
+      if (client._creationTime <= recount.after) passed++
+    }
+  }
   await ctx.db.patch('clientCounts', row._id, {
-    ...(row.clients !== undefined && { clients: row.clients + 1 }),
-    // Usually the pages have yet to come to it, and count it then.
+    ...(row.clients !== undefined && {
+      clients: row.clients + clientIds.length,
+    }),
     ...(recount &&
-      client._creationTime <= recount.after && {
-        recount: { ...recount, clients: recount.clients + 1 },
+      passed > 0 && {
+        recount: { ...recount, clients: recount.clients + passed },
       }),
   })
 }
@@ -213,7 +225,7 @@ export async function startRecount(
  * The pages go through the table in creation order, which nothing done to a
  * client changes, so one is never missed or counted twice; a client added
  * meanwhile is newer than the page (or, in the same moment, counted by
- * `addedClient`).
+ * `addedClients`).
  */
 export async function recountPage(
   ctx: MutationCtx,

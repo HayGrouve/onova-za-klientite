@@ -3,7 +3,7 @@ import { internalMutation } from './_generated/server'
 import type { MutationCtx } from './_generated/server'
 import type { Doc, Id, TableNames } from './_generated/dataModel'
 import { addDays, sofiaTimeToUtc, todayInSofia } from '../shared/dates'
-import { addedClient, startRecount } from './lib/accountLimits'
+import { addedClients, startRecount } from './lib/accountLimits'
 import { logActivity } from './lib/activity'
 import type { BusinessMutationCtx } from './lib/auth'
 import { createBusiness } from './lib/createBusiness'
@@ -259,7 +259,7 @@ async function seedBusiness(
       ...doc,
       searchText: await clientSearchText(ctx, doc),
     })
-    await addedClient(ctx, clientId)
+    await addedClients(ctx, businessId, [clientId])
     clientIds.set(client.name, clientId)
     for (const phone of doc.phones) {
       await ctx.db.insert('clientPhones', {
