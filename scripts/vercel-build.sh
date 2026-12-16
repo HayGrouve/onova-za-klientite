@@ -17,8 +17,10 @@
 #   themselves. (`counts:fillAssignmentSearch`, D109, is a one-time fill of the
 #   assignment rows' search text, run by hand once; new and changed rows get it
 #   from `syncAssignments`, so a deploy doesn't walk every row.)
+# - Production only: `limits:recount` (D139) then does the same for the count of
+#   clients. Until a business is counted, its first new client starts the count.
 #
-# `set -e`: a failed push fails the Vercel build. A failed backfill call does
+# `set -e`: a failed push fails the Vercel build. A failed call after it does
 # not: the functions are already live by then, the screens recount an unbuilt
 # business themselves, and failing here would leave the new functions behind
 # the old app. It is logged loudly instead; re-run it by hand.
@@ -27,10 +29,12 @@ set -eu
 npx convex deploy --cmd 'pnpm build' --preview-run 'seed:preview'
 
 if [ "${VERCEL_ENV:-}" = "production" ]; then
-  echo "convex: scheduling counts:backfill on the production deployment"
-  if npx convex run counts:backfill '{"onlyMissing": true}' --prod; then
-    echo "convex: counts:backfill scheduled"
-  else
-    echo "convex: WARNING counts:backfill failed; run it by hand: npx convex run counts:backfill '{}' --prod" >&2
-  fi
+  for job in counts:backfill limits:recount; do
+    echo "convex: scheduling $job on the production deployment"
+    if npx convex run "$job" '{"onlyMissing": true}' --prod; then
+      echo "convex: $job scheduled"
+    else
+      echo "convex: WARNING $job failed; run it by hand: npx convex run $job '{}' --prod" >&2
+    fi
+  done
 fi

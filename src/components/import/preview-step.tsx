@@ -4,9 +4,11 @@ import { toastError } from '#/lib/toast-error'
 import { api } from '../../../convex/_generated/api'
 import type { ColumnFields } from '#/components/import/mapping-step'
 import { PreviewTable } from '#/components/import/preview-table'
+import { LimitNotice } from '#/components/limit-notice'
 import { Button } from '#/components/ui/button'
 import { Spinner } from '#/components/ui/spinner'
 import { Switch } from '#/components/ui/switch'
+import { useRoom } from '#/hooks/use-room'
 import { useViewer } from '#/hooks/use-viewer'
 import { runChange } from '#/lib/change'
 import { errorMessage } from '#/lib/errors'
@@ -198,6 +200,10 @@ export function PreviewStep({
     ? statuses.filter((status) => willImport(status, skipDuplicates)).length
     : 0
 
+  const left = useRoom()?.left.clients
+  // While it runs, what is left goes down with every batch.
+  const tooMany = !running && left !== undefined && importing > left
+
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-col gap-1 px-4">
@@ -254,6 +260,11 @@ export function PreviewStep({
           {m.import_progress({ done: phase.done, total: phase.total })}
         </p>
       )}
+      {tooMany && (
+        <div className="px-4">
+          <LimitNotice what="clients" left={left} />
+        </div>
+      )}
       <div className="flex gap-3 px-4">
         <Button
           type="button"
@@ -268,7 +279,7 @@ export function PreviewStep({
           type="button"
           size="xl"
           className="flex-1"
-          disabled={!statuses || running || importing === 0}
+          disabled={!statuses || running || importing === 0 || tooMany}
           onClick={() => void start()}
         >
           {running && <Spinner data-icon="inline-start" />}

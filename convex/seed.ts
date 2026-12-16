@@ -3,6 +3,7 @@ import { internalMutation } from './_generated/server'
 import type { MutationCtx } from './_generated/server'
 import type { Doc, Id, TableNames } from './_generated/dataModel'
 import { addDays, sofiaTimeToUtc, todayInSofia } from '../shared/dates'
+import { addedClient, startRecount } from './lib/accountLimits'
 import { logActivity } from './lib/activity'
 import type { BusinessMutationCtx } from './lib/auth'
 import { createBusiness } from './lib/createBusiness'
@@ -149,6 +150,7 @@ async function clearBusinessData(
   for (const client of clients.filter((item) => item.isNoClient)) {
     await ctx.db.patch('clients', client._id, { creditCents: 0 })
   }
+  await startRecount(ctx, businessId)
 }
 
 async function findOrCreate(
@@ -255,6 +257,7 @@ async function seedBusiness(
       ...doc,
       searchText: await clientSearchText(ctx, doc),
     })
+    await addedClient(ctx, clientId)
     clientIds.set(client.name, clientId)
     for (const phone of doc.phones) {
       await ctx.db.insert('clientPhones', {

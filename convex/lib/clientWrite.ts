@@ -3,6 +3,7 @@ import type { Infer } from 'convex/values'
 import type { Doc, Id } from '../_generated/dataModel'
 import { normalizePhone } from '../../shared/phone'
 import { vChannel, vExtra } from '../validators'
+import { addedClient, requireRoom } from './accountLimits'
 import { logActivity } from './activity'
 import type { BusinessMutationCtx } from './auth'
 import { fail } from './errors'
@@ -86,11 +87,17 @@ export const vCreateClientArgs = v.object({ name: v.string(), ...clientFields })
 
 export type CreateClientArgs = Infer<typeof vCreateClientArgs>
 
-/** Creates a client with normalized phones and search keys, and logs it. Callers check roles. */
+/**
+ * Creates a client with normalized phones and search keys, and logs it. Callers
+ * check roles. `roomChecked`: the caller has made sure that the account can
+ * hold one more (D139), as the import does for a whole batch.
+ */
 export async function createClient(
   ctx: BusinessMutationCtx,
   args: CreateClientArgs,
+  { roomChecked = false } = {},
 ) {
+  if (!roomChecked) await requireRoom(ctx, ctx.business._id, 'clients')
   const client = {
     businessId: ctx.business._id,
     kind: args.kind ?? 'person',
@@ -109,6 +116,7 @@ export async function createClient(
     ...client,
     searchText: await clientSearchText(ctx, client),
   })
+  await addedClient(ctx, clientId)
   await syncPhones(ctx, clientId, client.phones)
   await logActivity(ctx, {
     type: 'client.created',

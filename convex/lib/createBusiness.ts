@@ -5,6 +5,7 @@ import { defaultBusiness } from '../../shared/setup'
 import type { BusinessDefaults } from '../../shared/setup'
 import { buildSearchText } from '../../shared/search'
 import { NO_CLIENT_NAME } from '../../shared/clients'
+import { startClientCount } from './accountLimits'
 
 /**
  * A new business with everything it needs to work before setup runs: the
@@ -50,6 +51,7 @@ export async function createBusiness(
     searchText: buildSearchText([NO_CLIENT_NAME]),
   })
   await ctx.db.patch('businesses', businessId, { noClientId })
+  await startClientCount(ctx, businessId)
 
   await ctx.db.insert('memberships', {
     businessId,

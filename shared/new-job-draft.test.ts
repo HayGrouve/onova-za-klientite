@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { readDraft, sameReading, saveArgs, startFixes } from './new-job-draft'
+import {
+  readDraft,
+  sameReading,
+  saveArgs,
+  startFixes,
+  unseenNamesake,
+} from './new-job-draft'
 import type { DraftContext, DraftFixes } from './new-job-draft'
 
 // Wednesday 7 October 2026.
@@ -314,6 +320,39 @@ describe('readDraft: a look-up that answers late', () => {
     const draft = read(line, {}, two)
     expect(draft.client).toMatchObject({ id: 'anna' })
     expect(sameReading(read(line, {}, before), draft)).toBe(false)
+  })
+})
+
+describe('a client added by hand who may be there already', () => {
+  const one = { id: 'anna', name: 'Анна Янева', phones: [] }
+  const other = { id: 'anna2', name: 'Anna  Yaneva', phones: [] }
+  /** The line, with Анна Янева added by hand while only `known` are known. */
+  const added = (
+    known: DraftContext['clients'],
+    kind: 'new' | 'contact' = 'new',
+  ) => {
+    const here = { ...ctx, clients: known }
+    const { fix } = read('диван', {}, here)
+    return read('диван', fix.client({ kind, name: 'Анна Янева' }), here)
+  }
+
+  it('is found among those looked up since, in any spelling', () => {
+    expect(unseenNamesake(added([]), ctx.clients)).toBeUndefined()
+    expect(unseenNamesake(added([]), [...ctx.clients, one])).toBe(one)
+    expect(unseenNamesake(added([]), [other])).toBe(other)
+    expect(unseenNamesake(added([], 'contact'), [one])).toBe(one)
+  })
+
+  it('is fine once the person has had that client to choose from', () => {
+    expect(unseenNamesake(added([one]), [one])).toBeUndefined()
+    expect(unseenNamesake(added([one]), [one, other])).toBe(other)
+  })
+
+  it('only asks about a client that is added by hand', () => {
+    const { fix } = read('диван')
+    const picked = read('диван', fix.client({ kind: 'existing', ...one }))
+    expect(unseenNamesake(picked, [one, other])).toBeUndefined()
+    expect(unseenNamesake(read('Анна Янева, диван'), [one])).toBeUndefined()
   })
 })
 

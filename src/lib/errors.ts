@@ -29,6 +29,8 @@ const MESSAGES: Record<ErrorCode, () => string> = {
   'file.rejected': m.files_rejected,
   'rate.limited': m.error_rate_limited,
   'storage.full': m.error_storage_full,
+  'limit.clients': m.error_limit_clients,
+  'limit.jobs': m.error_limit_jobs,
   'field.typeChange': m.error_field_typeChange,
   'field.value': m.error_field_value,
   'client.noClient': m.error_client_noClient,

@@ -107,7 +107,7 @@ Users change words, visibility, extra fields and job stages, never structure. Th
 
 **Stage groups.** Every user-defined stage belongs to one of four fixed groups: *New*, *In progress*, *Done*, *Cancelled*. The Today list, "who owes me" and reports read the groups, so they work whatever the stages are called. Each business has one stage list, and a job can skip stages or move back.
 
-**Extra fields.** Eight types only: text, long text, number, money, date, yes/no, choice, photo. Each field has a "show in list" toggle. Forms carry a small "+ field" link, so fields can be added where the need appears.
+**Extra fields.** Seven types only: text, long text, number, money, date, yes/no, choice. Photos go in a record's files. Each field has a "show in list" toggle. Forms carry a small "+ field" link, so fields can be added where the need appears.
 
 **Safe changes.** Customizing never destroys data:
 
@@ -230,7 +230,7 @@ Level 1 is designed phone-first. Level 2 must also work well on a desktop, for t
 | Solo (paid) | Solo users past the free limits | All of Level 1, no limits |
 | Team (paid only) | Businesses with a team | Level 2, per business |
 
-The free limits get set with the first users. Candidates: number of active jobs or clients, and photo storage.
+The free limits are for one account, over all its businesses: 1 GB of photos and files, 20,000 clients and 50,000 jobs. Past a limit nothing is lost and everything can still be opened and changed; only adding stops.
 
 ## Genericity check
 
@@ -374,11 +374,10 @@ Each prototype was built in three variants. The founder tried them all and picke
 
 ## Open questions and next steps
 
-The design is final. Only the free-tier limits and prices wait for real users. Prototypes 1 and 2 each have a picked variant; the next step is timing them with the first user.
+The design is final. Only the prices wait for real users. Prototypes 1 and 2 each have a picked variant; the next step is timing them with the first user.
 
 **Open questions**
 
-- **Free-tier limits.** Which limits apply (active jobs or clients, photo storage) and at what numbers. Set once real users try the app.
 - **Prices.** Monthly prices for Solo and Team. Set after the first users.
 
 **Next steps**
@@ -391,4 +390,5 @@ The design is final. Only the free-tier limits and prices wait for real users. P
 - [ ] Time prototypes 1 and 2 with the first user
 - [ ] Prototypes 3–6: lists, job money, customization, job summary
 - [ ] Get a written СУПТО answer from an accountant before public launch
-- [ ] Set free-tier limits and prices
+- [x] Set free-tier limits
+- [ ] Set prices

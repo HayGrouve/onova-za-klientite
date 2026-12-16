@@ -1,6 +1,7 @@
 // The "+" line's read-back: what a parsed line, the person's fixes and where
 // "+" was opened from make of a new job, and the arguments it is saved with.
 // The form only renders this; every rule about the new job lives here.
+import { foldName } from './import'
 import { matchItem } from './line-items'
 import { moneyInputText, parseMoney } from './money'
 import { parseLine } from './parse-line'
@@ -34,7 +35,11 @@ type Fix<T> = { value: T; line: string }
  */
 export type DraftFixes = {
   /** `start`: not a pick, but the client "+" was opened from. */
-  client?: Fix<ClientChoice | null> & { start?: true }
+  client?: Fix<ClientChoice | null> & {
+    start?: true
+    /** For one to be added: the clients of that name the person had to choose from. */
+    namesakes?: string[]
+  }
   title?: Fix<string>
   price?: Fix<string>
   received?: Fix<string>
@@ -67,6 +72,13 @@ export type ClientAlternative = {
 
 const same = (one: unknown, other: unknown) =>
   JSON.stringify(one) === JSON.stringify(other)
+
+/** The clients with the name of one that is about to be added. */
+function namesakes(choice: ClientChoice | null, clients: ClientCandidate[]) {
+  if (choice?.kind !== 'new' && choice?.kind !== 'contact') return []
+  const name = foldName(choice.name)
+  return clients.filter((client) => foldName(client.name) === name)
+}
 
 /**
  * The fixes "+" opens with: the starting client stands in for the empty
@@ -240,6 +252,8 @@ export function readDraft(line: string, fixes: DraftFixes, ctx: DraftContext) {
     client,
     /** Picked by the person: nothing read or looked up replaces it. */
     clientByHand,
+    /** Added by hand knowing that these have the same name. */
+    namesakesSeen: (clientByHand && fixes.client?.namesakes) || [],
     /** Nobody was named or picked, so the job is for No client. */
     clientByDefault: picked === null,
     /** Where the client came from, for its badge. */
@@ -290,7 +304,11 @@ export function readDraft(line: string, fixes: DraftFixes, ctx: DraftContext) {
     fix: {
       client: (value: ClientChoice | null): DraftFixes => ({
         ...fixes,
-        client: { value, line },
+        client: {
+          value,
+          line,
+          namesakes: namesakes(value, ctx.clients).map((one) => one.id),
+        },
       }),
       title: (value: string): DraftFixes => ({
         ...fixes,
@@ -337,6 +355,21 @@ export function sameReading(one: NewJobDraft, other: NewJobDraft) {
     draft.itemIds,
   ]
   return same(shown(one), shown(other))
+}
+
+/**
+ * A client with the name of the one being added by hand, whom a look-up found
+ * only after that choice was made (D133): the person hasn't had the chance to
+ * pick them.
+ */
+export function unseenNamesake(
+  draft: NewJobDraft,
+  clients: ClientCandidate[],
+): ClientCandidate | undefined {
+  if (!draft.clientByHand) return undefined
+  return namesakes(draft.client, clients).find(
+    (client) => !draft.namesakesSeen.includes(client.id),
+  )
 }
 
 /**

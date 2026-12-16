@@ -2,6 +2,7 @@ import { v } from 'convex/values'
 import { internal } from './_generated/api'
 import { internalMutation } from './_generated/server'
 import type { Doc } from './_generated/dataModel'
+import { requireRoom } from './lib/accountLimits'
 import { logActivity } from './lib/activity'
 import {
   businessMutation,
@@ -26,8 +27,6 @@ const IMAGE_TYPES = [
 const PDF_TYPE = 'application/pdf'
 const MAX_IMAGE_BYTES = 10 * MB
 const MAX_PDF_BYTES = 20 * MB
-/** What one business may keep in total. Past it, `save` fails with `storage.full`. */
-const STORAGE_CAP_BYTES = 1024 * MB
 
 /** Uploads no record points to are removed after this long (D14). */
 const ORPHAN_AGE_MS = 24 * 60 * 60 * 1000
@@ -61,12 +60,17 @@ async function resolveTarget(
   return { itemId: item._id, clientId: item.clientId }
 }
 
+/**
+ * An address to upload one file to. A full account (D139) is told here, before
+ * anything is sent; whether this file fits is for `save` to say.
+ */
 export const generateUploadUrl = businessMutation({
   args: {},
   returns: v.string(),
   handler: async (ctx) => {
     requireRole(ctx.member, 'manager')
-    await spend(ctx, 'uploadUrl', ctx.member._id)
+    await requireRoom(ctx, ctx.business._id, 'storageBytes')
+    await spend(ctx, 'uploadUrl', ctx.user._id)
     return await ctx.storage.generateUploadUrl()
   },
 })
@@ -117,10 +121,16 @@ export const save = businessMutation({
         ? await ctx.db.get('files', ctx.business.logoFileId)
         : null
     const freed = old?.size ?? 0
-    if (ctx.business.storageBytes - freed + meta.size > STORAGE_CAP_BYTES) {
-      // The blob stays until cleanupOrphans removes it: a delete here would
-      // be rolled back by the throw.
-      fail('storage.full')
+    if (meta.size > freed) {
+      // Over all the Owner's businesses (D139). The blob of a refused file
+      // stays until cleanupOrphans removes it: a delete here would be rolled
+      // back by the throw.
+      await requireRoom(
+        ctx,
+        ctx.business._id,
+        'storageBytes',
+        meta.size - freed,
+      )
     }
     const name = optionalText(args.name, 'name', 200)
     const fileId = await ctx.db.insert('files', {

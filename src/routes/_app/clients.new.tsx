@@ -3,9 +3,11 @@ import { useQuery } from 'convex/react'
 import { useState } from 'react'
 import { api } from '../../../convex/_generated/api'
 import { ClientForm } from '#/components/client-form'
+import { LimitNotice } from '#/components/limit-notice'
 import { ListSkeleton } from '#/components/list-skeleton'
 import { PageTitle } from '#/components/page'
 import { usePageGuard } from '#/hooks/use-discard-guard'
+import { useRoom } from '#/hooks/use-room'
 import { useViewer } from '#/hooks/use-viewer'
 import { textParam } from '../../../shared/sort'
 
@@ -27,6 +29,7 @@ function NewClientPage() {
   const { name, phone } = Route.useSearch()
   const [dirty, setDirty] = useState(false)
   const guard = usePageGuard(dirty)
+  const room = useRoom()
   const fields = useQuery(api.fields.list, {
     businessId: business._id,
     target: 'client',
@@ -38,22 +41,29 @@ function NewClientPage() {
         {!fields ? (
           <ListSkeleton />
         ) : (
-          <ClientForm
-            businessId={business._id}
-            fields={fields}
-            initialName={name}
-            initialPhone={phone}
-            onDirtyChange={setDirty}
-            onSaved={(clientId) => {
-              void guard.releaseWhile(() =>
-                navigate({
-                  to: '/clients/$clientId',
-                  params: { clientId },
-                  replace: true,
-                }),
-              )
-            }}
-          />
+          <>
+            {room?.left.clients === 0 && (
+              <div className="pb-5">
+                <LimitNotice what="clients" />
+              </div>
+            )}
+            <ClientForm
+              businessId={business._id}
+              fields={fields}
+              initialName={name}
+              initialPhone={phone}
+              onDirtyChange={setDirty}
+              onSaved={(clientId) => {
+                void guard.releaseWhile(() =>
+                  navigate({
+                    to: '/clients/$clientId',
+                    params: { clientId },
+                    replace: true,
+                  }),
+                )
+              }}
+            />
+          </>
         )}
       </div>
       {guard.prompt}
