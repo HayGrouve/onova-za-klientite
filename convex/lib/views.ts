@@ -164,11 +164,14 @@ export const vActivityItem = v.object({
   data: vActivityData,
 })
 
+/** How many events of a history a page shows: the newest. */
+export const TIMELINE_EVENTS = 50
+
 /** A record's timeline, newest first, with who did each change. */
 export async function timeline(
   ctx: QueryCtx,
   events: Array<Doc<'activity'>>,
-  limit = 50,
+  limit = TIMELINE_EVENTS,
 ) {
   const sorted = [...events]
     .sort((a, b) => b._creationTime - a._creationTime)

@@ -9,7 +9,8 @@ import { sumCents } from '../../shared/money'
 import { syncAssignments } from './jobIndex'
 
 /**
- * The only writers of cached money (ADR 0008). Call them in the same mutation
+ * The writers of cached money (ADR 0008), but for a client's credit, which
+ * `credit.ts` moves by the difference (ADR 0013). Call them in the same mutation
  * that changed a source: lines, typed price, allocations, costs, write-off, stage.
  */
 export async function computeJobCache(ctx: MutationCtx, job: Doc<'jobs'>) {
@@ -81,6 +82,11 @@ export async function recomputePayment(
   }
 }
 
+/**
+ * A client's credit, recounted from every payment and allocation. Not for a
+ * change the app makes: a long history doesn't fit in one, so the ledger moves
+ * the credit by the difference (ADR 0013). This is what that is checked with.
+ */
 export async function computeClientCache(
   ctx: MutationCtx,
   clientId: Id<'clients'>,
@@ -100,28 +106,14 @@ export async function computeClientCache(
   }
 }
 
-export async function recomputeClient(
-  ctx: MutationCtx,
-  clientId: Id<'clients'>,
-) {
-  const client = await ctx.db.get('clients', clientId)
-  if (!client) return
-  const { creditCents } = await computeClientCache(ctx, clientId)
-  if (client.creditCents !== creditCents) {
-    await ctx.db.patch('clients', clientId, { creditCents })
-  }
-}
-
-/** After allocations change: the payment, every touched job and the client. */
+/** After allocations change: the payment and every touched job. */
 export async function recomputeMoney(
   ctx: MutationCtx,
   touched: {
     paymentIds?: Array<Id<'payments'>>
     jobIds?: Array<Id<'jobs'>>
-    clientIds?: Array<Id<'clients'>>
   },
 ) {
   for (const id of new Set(touched.paymentIds)) await recomputePayment(ctx, id)
   for (const id of new Set(touched.jobIds)) await recomputeJob(ctx, id)
-  for (const id of new Set(touched.clientIds)) await recomputeClient(ctx, id)
 }

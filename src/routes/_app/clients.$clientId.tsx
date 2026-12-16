@@ -38,6 +38,7 @@ import { RefundForm } from '#/components/money/refund-form'
 import { ListNote } from '#/components/list-section'
 import { ListSkeleton } from '#/components/list-skeleton'
 import { MoreSection } from '#/components/more-section'
+import { OlderButton } from '#/components/older-button'
 import { DetailError } from '#/components/not-found'
 import { Panel, PanelBody, PanelList } from '#/components/panel'
 import { Tip } from '#/components/tip'
@@ -50,6 +51,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '#/components/ui/dropdown-menu'
+import { useOlder } from '#/hooks/use-older'
 import { usePageTitle } from '#/hooks/use-page-title'
 import { useToday } from '#/hooks/use-today'
 import { useViewer } from '#/hooks/use-viewer'
@@ -64,17 +66,21 @@ import type { MorePart } from '../../../shared/more-summary'
 
 // The payments list opens on the latest few; the rest are one tap away.
 const PAYMENTS_SHOWN = 5
+const NONE: never[] = []
 
 export const Route = createFileRoute('/_app/clients/$clientId')({
   staticData: { layout: 'wide' },
-  component: ClientPage,
+  component: () => {
+    const { clientId } = Route.useParams()
+    // Another client starts afresh: its older rows, open forms and all.
+    return <ClientPage key={clientId} clientId={clientId} />
+  },
   // A wrong address, or a record from another business, says so (D16).
   errorComponent: ({ error }) => <DetailError error={error} kind="client" />,
 })
 
-function ClientPage() {
+function ClientPage({ clientId }: { clientId: string }) {
   const { business } = useViewer()
-  const { clientId } = Route.useParams()
   const today = useToday()
   const data = useQuery(api.clients.get, {
     businessId: business._id,
@@ -88,6 +94,18 @@ function ClientPage() {
   }>()
   const [openPayment, setOpenPayment] = useState<Id<'payments'> | null>(null)
   const [allPayments, setAllPayments] = useState(false)
+  // A long history opens with its newest part; the rest is asked for.
+  const olderArgs = { businessId: business._id, clientId }
+  const olderJobs = useOlder(
+    api.clients.olderJobs,
+    olderArgs,
+    data?.jobs ?? NONE,
+  )
+  const olderPayments = useOlder(
+    api.clients.olderPayments,
+    olderArgs,
+    data?.payments ?? NONE,
+  )
   const { words } = business
 
   if (!data) return <ListSkeleton />
@@ -109,9 +127,20 @@ function ClientPage() {
       ? [{ name: m.client_history(), count: data.timeline.length }]
       : []),
   ]
+  const jobs = olderJobs.rows
+  const payments = [...olderPayments.rows].sort(
+    (a, b) => b.date.localeCompare(a.date) || b._creationTime - a._creationTime,
+  )
+  // Every paid job can be refunded: past the ones the page opened with, the
+  // form asks for the older ones.
+  const canRefund = (rows: typeof jobs) =>
+    refundSources(client.creditCents, rows)
+  const refundable = canRefund(jobs)
+  const moreJobs = data.moreJobs && !olderJobs.done
+  const loadRefundable = () => olderJobs.more((rows) => canRefund(rows).length)
   const shownPayments = allPayments
-    ? data.payments
-    : data.payments.slice(0, PAYMENTS_SHOWN)
+    ? payments
+    : payments.slice(0, PAYMENTS_SHOWN)
 
   return (
     <div className="flex flex-col gap-4 pb-6">
@@ -284,7 +313,9 @@ function ClientPage() {
               <Panel
                 title={words.job.plural}
                 icon={ClipboardTextIcon}
-                count={data.jobs.length || undefined}
+                count={
+                  data.moreJobs ? undefined : data.jobs.length || undefined
+                }
                 action={
                   <Link
                     to="/new"
@@ -304,7 +335,7 @@ function ClientPage() {
                   {data.jobs.length === 0 ? (
                     <ListNote>{m.client_no_jobs()}</ListNote>
                   ) : (
-                    data.jobs.map((job) => (
+                    jobs.map((job) => (
                       <JobRow
                         key={job._id}
                         job={job}
@@ -314,6 +345,12 @@ function ClientPage() {
                     ))
                   )}
                 </PanelList>
+                {data.moreJobs && (
+                  <OlderButton
+                    older={olderJobs}
+                    onPress={() => olderJobs.more()}
+                  />
+                )}
               </Panel>
             ),
           },
@@ -336,8 +373,7 @@ function ClientPage() {
                       {m.pay_add()}
                     </Button>
                     {/* A refund is rare: it sits in a menu, as on the job. */}
-                    {refundSources(client.creditCents, data.jobs).length >
-                      0 && (
+                    {(refundable.length > 0 || moreJobs) && (
                       <DropdownMenu>
                         <Tip label={m.money_more()}>
                           <DropdownMenuTrigger
@@ -354,7 +390,10 @@ function ClientPage() {
                         <DropdownMenuContent align="end" className="w-56">
                           <DropdownMenuItem
                             className="min-h-11"
-                            onClick={() => sheet.open({ kind: 'refund' })}
+                            onClick={() => {
+                              sheet.open({ kind: 'refund' })
+                              if (refundable.length === 0) loadRefundable()
+                            }}
                           >
                             {m.refund_add()}
                           </DropdownMenuItem>
@@ -399,15 +438,23 @@ function ClientPage() {
                     })
                   )}
                 </PanelList>
+                {allPayments && data.morePayments && (
+                  <OlderButton
+                    older={olderPayments}
+                    onPress={() => olderPayments.more()}
+                  />
+                )}
                 {data.payments.length > PAYMENTS_SHOWN && (
                   <Button
                     variant="ghost"
-                    className="h-11 rounded-none border-t border-border/70 text-primary"
+                    className="h-11 rounded-none border-0 border-t border-border/70 text-primary"
                     onClick={() => setAllPayments(!allPayments)}
                   >
                     {allPayments
                       ? m.payments_show_fewer()
-                      : m.payments_show_all({ count: data.payments.length })}
+                      : data.morePayments
+                        ? m.payments_show_more()
+                        : m.payments_show_all({ count: data.payments.length })}
                   </Button>
                 )}
               </Panel>
@@ -535,7 +582,12 @@ function ClientPage() {
           <RefundForm
             businessId={business._id}
             clientId={client._id}
-            sources={refundSources(client.creditCents, data.jobs)}
+            sources={refundable}
+            older={
+              moreJobs
+                ? { loading: olderJobs.loading, onMore: loadRefundable }
+                : undefined
+            }
             today={today}
             onDone={sheet.close}
           />

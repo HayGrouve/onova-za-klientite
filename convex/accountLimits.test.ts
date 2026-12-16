@@ -316,6 +316,28 @@ describe('files of one account', () => {
     await expect(logo(1001)).rejects.toThrow(/storage.full/)
     expect('fileId' in (await logo(900))).toBe(true)
   })
+
+  it('past the limit, only an owner with a logo can still send one', async () => {
+    const { t, owner, businessId } = await twoBusinesses()
+    const { member } = await addMember(
+      t,
+      { businessId } as Parameters<typeof addMember>[1],
+      'manager',
+    )
+    const ask = (who: typeof owner) =>
+      who.mutation(api.files.generateUploadUrl, { businessId })
+    await setStorage(t, businessId, ACCOUNT_LIMITS.storageBytes)
+    await expect(ask(owner)).rejects.toThrow(/storage.full/)
+    await setStorage(t, businessId, 0)
+    await owner.mutation(api.files.save, {
+      businessId,
+      storageId: await storeBlob(t, 1000, 'image/png'),
+      target: { kind: 'logo' },
+    })
+    await setStorage(t, businessId, ACCOUNT_LIMITS.storageBytes)
+    expect(await ask(owner)).toEqual(expect.any(String))
+    await expect(ask(member)).rejects.toThrow(/storage.full/)
+  })
 })
 
 describe('limits.room', () => {

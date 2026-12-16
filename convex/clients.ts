@@ -3,11 +3,13 @@ import type { Doc, Id } from './_generated/dataModel'
 import { CLIENT_LIST_MAX } from '../shared/search'
 import { isOpenGroup } from '../shared/stages'
 import { owedCents } from '../shared/board'
+import { paginationOptsValidator } from 'convex/server'
 import { logActivity } from './lib/activity'
 import {
   businessMutation,
   businessQuery,
   getLiveClient,
+  getOwned,
   requireRole,
 } from './lib/auth'
 import { fail } from './lib/errors'
@@ -28,6 +30,7 @@ import { clientSearchText, jobSearchText } from './lib/search'
 import {
   getVisibleFromUrl,
   isWorker,
+  latestJobsOfClient,
   seesEvent,
   visibleJobsOfClient,
   workerAssignments,
@@ -40,6 +43,7 @@ import {
   jobRow,
   newLookups,
   openRemindersOn,
+  TIMELINE_EVENTS,
   timeline,
 } from './lib/views'
 
@@ -263,6 +267,32 @@ async function workerClients(ctx: ScopedCtx) {
   )
 }
 
+/** The jobs and the payments the client page opens with; older ones are asked for. */
+const LATEST = 200
+
+const byPaymentDate = (a: Doc<'payments'>, b: Doc<'payments'>) =>
+  b.date.localeCompare(a.date) || b._creationTime - a._creationTime
+
+const paymentRow = ({
+  _id,
+  _creationTime,
+  amountCents,
+  allocatedCents,
+  date,
+  method,
+  label,
+  note,
+}: Doc<'payments'>) => ({
+  _id,
+  _creationTime,
+  amountCents,
+  allocatedCents,
+  date,
+  method,
+  label,
+  note,
+})
+
 /**
  * Everything the client page shows. A Worker sees it only through one of
  * their jobs, and then only those jobs, their items and their history (D89).
@@ -273,7 +303,9 @@ export const get = businessQuery({
   handler: async (ctx, { clientId }) => {
     const client = await getVisibleFromUrl(ctx, 'clients', clientId)
     const worker = isWorker(ctx.member)
-    const jobs = await visibleJobsOfClient(ctx, client._id)
+    const { jobs, more: moreJobs } = worker
+      ? { jobs: await visibleJobsOfClient(ctx, client._id), more: false }
+      : await latestJobsOfClient(ctx, client._id, LATEST)
     const jobIds = new Set<string>(jobs.map((job) => job._id))
     const lookups = newLookups()
     const jobRows = []
@@ -294,12 +326,17 @@ export const get = businessQuery({
       : await ctx.db
           .query('payments')
           .withIndex('by_client', (q) => q.eq('clientId', client._id))
-          .collect()
+          .order('desc')
+          .take(LATEST + 1)
+    const morePayments = payments.length > LATEST
+    const history = ctx.db
+      .query('activity')
+      .withIndex('by_client', (q) => q.eq('clientId', client._id))
+      .order('desc')
+    // A Worker's events are picked from all of them; the others' are simply
+    // the newest.
     const events = (
-      await ctx.db
-        .query('activity')
-        .withIndex('by_client', (q) => q.eq('clientId', client._id))
-        .collect()
+      worker ? await history.collect() : await history.take(TIMELINE_EVENTS)
     ).filter(
       (event) =>
         seesEvent(ctx.member, event) &&
@@ -316,35 +353,53 @@ export const get = businessQuery({
       items: items
         .filter((item) => !itemIds || itemIds.has(item._id))
         .map(({ _id, name, extra }) => ({ _id, name, extra })),
-      payments: payments
-        .sort(
-          (a, b) =>
-            b.date.localeCompare(a.date) || b._creationTime - a._creationTime,
-        )
-        .map(
-          ({
-            _id,
-            amountCents,
-            allocatedCents,
-            date,
-            method,
-            label,
-            note,
-          }) => ({
-            _id,
-            amountCents,
-            allocatedCents,
-            date,
-            method,
-            label,
-            note,
-          }),
-        ),
+      /** There are older jobs than these (`olderJobs`), none of which owes. */
+      moreJobs,
+      payments: payments.slice(0, LATEST).sort(byPaymentDate).map(paymentRow),
+      /** There are older payments than these (`olderPayments`). */
+      morePayments,
       fields: await activeFields(ctx, ctx.business._id, 'client'),
       reminders: worker
         ? []
         : await openRemindersOn(ctx, ctx.business, { clientId: client._id }),
       timeline: await timeline(ctx, events),
     }
+  },
+})
+
+/**
+ * A client's payments in pages, newest first as they were entered, for a
+ * history too long for `get`. From the first one on: what `get` shows moves
+ * with every new payment, so there is no fixed place to go on from.
+ */
+export const olderPayments = businessQuery({
+  args: { clientId: v.id('clients'), paginationOpts: paginationOptsValidator },
+  handler: async (ctx, { clientId, paginationOpts }) => {
+    requireRole(ctx.member, 'manager')
+    const client = await getOwned(ctx, 'clients', clientId)
+    const page = await ctx.db
+      .query('payments')
+      .withIndex('by_client', (q) => q.eq('clientId', client._id))
+      .order('desc')
+      .paginate(paginationOpts)
+    return { ...page, page: page.page.map(paymentRow) }
+  },
+})
+
+/** A client's jobs in pages, newest first, the same way. */
+export const olderJobs = businessQuery({
+  args: { clientId: v.id('clients'), paginationOpts: paginationOptsValidator },
+  handler: async (ctx, { clientId, paginationOpts }) => {
+    requireRole(ctx.member, 'manager')
+    const client = await getOwned(ctx, 'clients', clientId)
+    const page = await ctx.db
+      .query('jobs')
+      .withIndex('by_client', (q) => q.eq('clientId', client._id))
+      .order('desc')
+      .paginate(paginationOpts)
+    const lookups = newLookups()
+    const rows = []
+    for (const job of page.page) rows.push(await jobRow(ctx, job, lookups))
+    return { ...page, page: rows }
   },
 })

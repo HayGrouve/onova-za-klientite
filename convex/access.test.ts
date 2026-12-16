@@ -153,6 +153,8 @@ type AnyArgs = Record<string, unknown>
 type Ids = Awaited<ReturnType<typeof ownerData>> & TestBusiness
 
 /** Valid arguments for each business-scoped function, aimed at the owner's data. */
+const FIRST_PAGE = { paginationOpts: { cursor: null, numItems: 10 } }
+
 const FIXTURES: Record<string, (ids: Ids) => Record<string, unknown>> = {
   'appointments:add': (ids) => ({ jobId: ids.jobId, date: '2026-10-09' }),
   'appointments:cancel': (ids) => ({ appointmentId: ids.appointmentId }),
@@ -194,6 +196,11 @@ const FIXTURES: Record<string, (ids: Ids) => Record<string, unknown>> = {
   'dataExport:all': () => ({}),
   'dataExport:page': () => ({}),
   'clients:get': (ids) => ({ clientId: ids.clientId }),
+  'clients:olderJobs': (ids) => ({ clientId: ids.clientId, ...FIRST_PAGE }),
+  'clients:olderPayments': (ids) => ({
+    clientId: ids.clientId,
+    ...FIRST_PAGE,
+  }),
   'clients:list': () => ({}),
   'clients:search': () => ({ query: 'Иван' }),
   'clients:update': (ids) => ({ clientId: ids.clientId, name: 'Друг' }),

@@ -34,7 +34,8 @@ npx convex run seed:dev   # two test businesses: Мебели Стоянов, Х
 npx convex run system:whereAmI   # the deployment's region
 npx convex run counts:backfill '{}'      # rebuild the job counts and Worker assignment rows from the jobs (D105, D106); production deploys run it themselves
 npx convex run counts:fillAssignmentSearch '{}'   # one-time fill of the Worker assignment rows' job search text (D109); already run on dev, run once on production after the merge, not part of the deploy
-npx convex run limits:recount '{}'   # count every business's clients again, for the limits of an account (D139); each production deploy runs it with '{"onlyMissing": true}'
+npx convex run limits:recount '{}'   # count every business's clients again, for the limits of an account (D139); also after a rolled back deploy comes back, since the older version adds clients without counting them; each production deploy runs it with '{"onlyMissing": true}'
+npx convex run credit:check '{}'   # recount every client's credit and list the wrong ones; '{"repair": true}' also writes the right totals (ADR 0013). Only `done: true` means everyone was checked: after `done: false`, run the command it answers with, until one is
 npx convex run search:rebuildAll '{}'   # re-key every record's search text after a change to the search keys (D60)
 ```
 
@@ -76,7 +77,7 @@ UI changes are verified in a real browser before a task counts as done:
 ## Rules that are easy to get wrong
 
 - Business is the top scope. Never trust a business id or a user id from the client.
-- Money is integer euro cents. Calculated values (price, balance, credit, profit) are never typed. They are recomputed in the same mutation as their source (ADR 0008).
+- Money is integer euro cents. Calculated values (price, balance, credit, profit) are never typed. They are recomputed in the same mutation as their source (ADR 0008), except a client's credit, which moves by the difference (ADR 0013). Both happen in `convex/lib/ledger.ts` only.
 - Lists, money and reports read stage **groups**, never stage names.
 - Customizing never destroys data: archive, don't delete.
 - No gendered adjective and no number before a renamable noun: "+ Поръчка", "Ремонти: 5".

@@ -516,6 +516,7 @@ export function NewJobForm({
               <button
                 type="button"
                 className="min-h-11 text-start text-foreground underline decoration-muted-foreground/50 decoration-dotted underline-offset-4 transition-colors outline-none hover:decoration-foreground focus-visible:rounded-sm focus-visible:ring-3 focus-visible:ring-ring/50"
+                disabled={saving}
                 onClick={tryExample}
               >
                 {example}

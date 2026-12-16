@@ -4,6 +4,7 @@ import { api } from '../../../convex/_generated/api'
 import type { Id } from '../../../convex/_generated/dataModel'
 import { MethodPicker } from '#/components/money/method-picker'
 import type { PaymentMethod } from '#/components/money/method-picker'
+import { OlderButton } from '#/components/older-button'
 import { MoneyInput } from '#/components/money/money-input'
 import {
   ReviewAmount,
@@ -36,42 +37,57 @@ export type RefundSource = {
   limitCents: number
 }
 
-/** A refund, stored as a negative payment. The client page offers every source; a job offers itself. */
+const keyOf = (source: RefundSource) => source.jobId ?? 'credit'
+
+/**
+ * A refund, stored as a negative payment. The client page offers every source,
+ * and with `older` says that more of them can be loaded; a job offers itself.
+ */
 export function RefundForm({
   businessId,
   clientId,
   sources,
+  older,
   today,
   onDone,
 }: {
   businessId: Id<'businesses'>
   clientId: Id<'clients'>
   sources: RefundSource[]
+  older?: { loading: boolean; onMore: () => void }
   today: string
   onDone: () => void
 }) {
   const refund = useMutation(api.payments.refund)
   const { busy, run } = useSubmit(onDone)
-  const [sourceIndex, setSourceIndex] = useState(0)
+  // By what it is, not by its place: older ones come in between. With nothing
+  // to start from, the person picks once there is.
+  const [chosen, setChosen] = useState(() =>
+    sources.length > 0 ? keyOf(sources[0]) : null,
+  )
   const [amount, setAmount] = useState('')
   const [date, setDate] = useState(today)
   const [method, setMethod] = useState<PaymentMethod>('cash')
   const [note, setNote] = useState('')
   const [tried, setTried] = useState(false)
   useUnsaved(amount.trim() !== '' || note.trim() !== '' || date !== today)
-  const source = sources[sourceIndex]
+  const source = sources.find((item) => keyOf(item) === chosen)
   const amountCents = parseMoney(amount)
-  const over = amountCents !== null && amountCents > source.limitCents
-  const valid = amountCents !== null && amountCents > 0 && !over
-  const limit = formatMoney(source.limitCents)
-  const title = source.title ?? ''
+  const over =
+    amountCents !== null &&
+    source !== undefined &&
+    amountCents > source.limitCents
+  const valid =
+    source !== undefined && amountCents !== null && amountCents > 0 && !over
+  const limit = formatMoney(source?.limitCents ?? 0)
+  const title = source?.title ?? ''
   const amountMissing = tried && (amountCents === null || amountCents <= 0)
   // Any edit ends the review, so what is confirmed is what is recorded.
   const review = useReview(
-    JSON.stringify([sourceIndex, amount, date, method, note]),
+    JSON.stringify([source && chosen, amount, date, method, note]),
   )
   const record = () => {
-    if (amountCents === null) return
+    if (amountCents === null || !source) return
     void run(
       () =>
         refund({
@@ -94,32 +110,32 @@ export function RefundForm({
         event.preventDefault()
         if (!valid) {
           setTried(true)
-          document.getElementById('refund-amount')?.focus()
+          if (source) document.getElementById('refund-amount')?.focus()
           return
         }
         review.start()
       }}
     >
       <FieldGroup>
-        {sources.length > 1 && (
+        {(sources.length > 1 || older || !source) && (
           <Field>
             <FieldLabel>{m.refund_source()}</FieldLabel>
             <ToggleGroup
               aria-label={m.refund_source()}
-              value={[String(sourceIndex)]}
+              value={chosen ? [chosen] : []}
               onValueChange={(next: string[]) => {
                 // Tapping the chosen one again keeps it chosen.
-                if (next[0]) setSourceIndex(Number(next[0]))
+                if (next[0]) setChosen(next[0])
               }}
               variant="outline"
               size="xl"
               orientation="vertical"
               className="w-full"
             >
-              {sources.map((item, index) => (
+              {sources.map((item) => (
                 <ToggleGroupItem
-                  key={item.jobId ?? 'credit'}
-                  value={String(index)}
+                  key={keyOf(item)}
+                  value={keyOf(item)}
                   className="h-auto min-h-12 justify-start py-2 text-left break-words whitespace-normal"
                 >
                   {item.jobId
@@ -133,6 +149,19 @@ export function RefundForm({
                 </ToggleGroupItem>
               ))}
             </ToggleGroup>
+            {older ? (
+              <OlderButton
+                older={{ loading: older.loading, done: false }}
+                onPress={older.onMore}
+              />
+            ) : (
+              sources.length === 0 && (
+                <FieldDescription>{m.refund_source_none()}</FieldDescription>
+              )
+            )}
+            {tried && !source && (
+              <FieldError>{m.refund_source_missing()}</FieldError>
+            )}
           </Field>
         )}
         <Field>
@@ -155,11 +184,13 @@ export function RefundForm({
                 : m.refund_over_credit({ amount: limit })}
             </FieldError>
           ) : (
-            <FieldDescription>
-              {source.jobId
-                ? m.refund_from_job({ title, amount: limit })
-                : m.refund_from_credit({ amount: limit })}
-            </FieldDescription>
+            source && (
+              <FieldDescription>
+                {source.jobId
+                  ? m.refund_from_job({ title, amount: limit })
+                  : m.refund_from_credit({ amount: limit })}
+              </FieldDescription>
+            )
           )}
         </Field>
         <Field>
@@ -208,16 +239,18 @@ export function RefundForm({
             <p className="text-muted-foreground">
               {METHOD_LABEL[method]()} · {formatDay(date, today)}
             </p>
-            <p>
-              {source.jobId
-                ? m.refund_split_from_job({
-                    amount: formatMoney(amountCents ?? 0),
-                    title,
-                  })
-                : m.refund_split_from_credit({
-                    amount: formatMoney(amountCents ?? 0),
-                  })}
-            </p>
+            {source && (
+              <p>
+                {source.jobId
+                  ? m.refund_split_from_job({
+                      amount: formatMoney(amountCents ?? 0),
+                      title,
+                    })
+                  : m.refund_split_from_credit({
+                      amount: formatMoney(amountCents ?? 0),
+                    })}
+              </p>
+            )}
           </>
         }
       />

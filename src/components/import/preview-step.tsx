@@ -12,6 +12,7 @@ import { useRoom } from '#/hooks/use-room'
 import { useViewer } from '#/hooks/use-viewer'
 import { runChange } from '#/lib/change'
 import { errorMessage } from '#/lib/errors'
+import { inBatches } from '#/lib/import-batches'
 import { saveOutcome } from '#/lib/import-outcome'
 import { m } from '#/paraglide/messages.js'
 import {
@@ -164,32 +165,31 @@ export function PreviewStep({
           })
         }
       }
-      for (let i = 0; i < chosen.length; i += IMPORT_BATCH) {
-        const batch = chosen.slice(i, i + IMPORT_BATCH)
-        const result = await importClients({
-          businessId: business._id,
-          skipDuplicates,
-          rows: batch.map((row) => ({
-            name: row.name,
-            kind: row.kind,
-            phones: row.phones,
-            email: row.email,
-            address: row.address,
-            note: row.note,
-            extra: Object.fromEntries(
-              Object.entries(row.extra).flatMap(([column, value]) =>
-                column in fieldIds ? [[fieldIds[column], value]] : [],
+      await inBatches({
+        rows: chosen,
+        size: IMPORT_BATCH,
+        send: async (batch, done) => {
+          const result = await importClients({
+            businessId: business._id,
+            skipDuplicates,
+            rows: batch.map((row) => ({
+              name: row.name,
+              kind: row.kind,
+              phones: row.phones,
+              email: row.email,
+              address: row.address,
+              note: row.note,
+              extra: Object.fromEntries(
+                Object.entries(row.extra).flatMap(([column, value]) =>
+                  column in fieldIds ? [[fieldIds[column], value]] : [],
+                ),
               ),
-            ),
-          })),
-        })
-        created += result.created
-        setPhase({
-          name: 'running',
-          done: Math.min(i + IMPORT_BATCH, chosen.length),
-          total: chosen.length,
-        })
-      }
+            })),
+          })
+          created += result.created
+          setPhase({ name: 'running', done, total: chosen.length })
+        },
+      })
       finish(created, false)
     })
     if (!ran.done) finish(created, true)

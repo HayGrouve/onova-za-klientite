@@ -23,7 +23,7 @@ import {
 
 // The schema draft from docs/implementation-plan.md. Amounts are integer euro
 // cents (ADR 0007). Calendar dates are "YYYY-MM-DD" in Europe/Sofia, moments
-// are epoch ms (D1). Cached values are written only by recompute (ADR 0008).
+// are epoch ms (D1). Cached values are written only by the ledger (ADR 0008, 0013).
 export default defineSchema({
   // ── People and access ───────────────────────────────────────────────
   users: defineTable({
@@ -342,6 +342,19 @@ export default defineSchema({
   })
     .index('by_business_date', ['businessId', 'date'])
     .index('by_client', ['clientId']),
+
+  // A recount of one client's credit under way (ADR 0013), gone when it ends:
+  // the payments created up to `after` are in `countedCents`.
+  creditChecks: defineTable({
+    businessId: v.id('businesses'),
+    clientId: v.id('clients'),
+    runId: v.string(),
+    startedAt: v.number(),
+    after: v.number(),
+    countedCents: v.number(),
+  })
+    .index('by_client', ['clientId'])
+    .index('by_business', ['businessId']),
 
   allocations: defineTable({
     businessId: v.id('businesses'),

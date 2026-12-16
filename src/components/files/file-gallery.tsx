@@ -4,7 +4,7 @@ import {
   PaperclipIcon,
   TrashIcon,
 } from '@phosphor-icons/react'
-import { useMutation, useQuery } from 'convex/react'
+import { useConvex, useMutation, useQuery } from 'convex/react'
 import { useRef, useState } from 'react'
 import { toastError } from '#/lib/toast-error'
 import { Button } from '#/components/ui/button'
@@ -45,6 +45,7 @@ export function FileGallery({
   target: Target
 }) {
   const files = useQuery(api.files.list, { businessId, target })
+  const convex = useConvex()
   const generateUploadUrl = useMutation(api.files.generateUploadUrl)
   const save = useMutation(api.files.save)
   const remove = useMutation(api.files.remove)
@@ -62,6 +63,16 @@ export function FileGallery({
     setUploading((count) => count + 1)
     try {
       const small = await compressImage(file)
+      // An owner with a logo gets an address also when nothing more fits, so a
+      // file that won't be taken is refused here, before it is sent. Without an
+      // answer the server decides.
+      const room = await convex
+        .query(api.limits.room, { businessId })
+        .catch(() => null)
+      if (room && small.size > room.left.storageBytes) {
+        toastError(m.error_storage_full())
+        return
+      }
       const url = await generateUploadUrl({ businessId })
       const response = await fetch(url, {
         method: 'POST',

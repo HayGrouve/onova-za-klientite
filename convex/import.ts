@@ -1,9 +1,9 @@
 import { v } from 'convex/values'
 import { foldName, IMPORT_BATCH } from '../shared/import'
 import { roomLeft } from '../shared/limits'
-import type { Doc } from './_generated/dataModel'
+import type { Doc, Id } from './_generated/dataModel'
 import type { QueryCtx } from './_generated/server'
-import { usedByAccount } from './lib/accountLimits'
+import { addedClients, usedByAccount } from './lib/accountLimits'
 import { createClient, normalizePhones } from './lib/clientWrite'
 import { businessMutation, businessQuery, requireRole } from './lib/auth'
 import { findClients } from './lib/clientSearch'
@@ -53,7 +53,7 @@ export const clients = businessMutation({
       'clients',
       await usedByAccount(ctx, ctx.business._id, 'clients'),
     )
-    let created = 0
+    const added: Array<Id<'clients'>> = []
     let skipped = 0
     for (const row of args.rows) {
       const phones = normalizePhones(row.phones.map((number) => ({ number })))
@@ -61,8 +61,8 @@ export const clients = businessMutation({
         skipped++
         continue
       }
-      if (created >= room) fail('limit.clients')
-      await createClient(
+      if (added.length >= room) fail('limit.clients')
+      const clientId = await createClient(
         ctx,
         {
           name: row.name,
@@ -73,11 +73,14 @@ export const clients = businessMutation({
           note: row.note,
           extra: row.extra,
         },
-        { roomChecked: true },
+        { inBatch: true },
       )
-      created++
+      added.push(clientId)
     }
-    return { created, skipped }
+    // Once for all: the shorter this runs, the rarer someone else's new client
+    // makes it start again.
+    await addedClients(ctx, ctx.business._id, added)
+    return { created: added.length, skipped }
   },
 })
 
