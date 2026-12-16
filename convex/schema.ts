@@ -23,7 +23,7 @@ import {
 
 // The schema draft from docs/implementation-plan.md. Amounts are integer euro
 // cents (ADR 0007). Calendar dates are "YYYY-MM-DD" in Europe/Sofia, moments
-// are epoch ms (D1). Cached values are written only by recompute (ADR 0008).
+// are epoch ms (D1). Cached values are written only by the ledger (ADR 0008, 0013).
 export default defineSchema({
   // ── People and access ───────────────────────────────────────────────
   users: defineTable({

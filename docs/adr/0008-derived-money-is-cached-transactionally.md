@@ -1,6 +1,6 @@
 # ADR 0008: Calculated values are cached and recomputed in the same transaction
 
-**Status:** Accepted
+**Status:** Accepted. `clients.creditCents` is replaced by [ADR 0013](./0013-client-credit-moves-by-the-difference.md): it moves by the difference instead of being recomputed.
 
 ## Context
 

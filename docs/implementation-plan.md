@@ -96,7 +96,7 @@ clients: {
   preferredChannel?: "phone" | "viber" | "sms" | "email"     // customer-ready
   consent: { service?: Consent, marketing?: Consent }         // Consent = { given: boolean, at: number }
   extra: Record<fieldId, FieldValue>
-  creditCents: number                // cached, ADR 0008
+  creditCents: number                // cached, moved by the difference (ADR 0013)
   searchText: string                 // folded keys, see "Search"
   anonymizedAt?: number, mergedIntoId?: Id<"clients">
 }  .index("by_business_name", ["businessId", "name"])
@@ -154,6 +154,7 @@ jobs: {
 jobItems: { businessId, jobId, itemId }                      // item history survives a move
 jobCounts: { businessId, membershipId?, groups, stages? }     // derived by the ledger (D105): jobs per group and stage; per member for a Worker
 jobAssignments: { businessId, jobId, membershipId, clientId, stageGroup, dueDate?, owes, searchText? } // derived (D106, D109): a Worker's jobs as an index, with a search index on the member
+creditChecks: { businessId, clientId, runId, startedAt, after, countedCents } // derived (ADR 0013): the recount of a long history while credit:check runs; gone when it ends
 jobCountRebuilds: { businessId, runId, after, groups, stages, members } // derived (D105): the recount of a business while counts:backfill runs; gone when it ends
    .index("by_item", ["itemId"]) .index("by_job", ["jobId"])
 
@@ -271,7 +272,7 @@ Storing Latin keys avoids all three. Phone lookups (duplicates) use the ordinary
 
 ## Calculated values
 
-None of these can be typed by a user. The cached ones are recomputed in the same mutation that changes a source (ADR 0008).
+None of these can be typed by a user. The cached ones are recomputed in the same mutation that changes a source (ADR 0008); client credit moves by the difference that change makes (ADR 0013).
 
 | Value | Formula | Stored? |
 | --- | --- | --- |
@@ -346,7 +347,7 @@ Convex preview deployments work on every plan, so each PR from milestone 2 on ge
 | `shared/money.ts`, `allocation.ts`, `stages.ts`, `fields.ts`, `words.ts`, `phone.ts`, `dates.ts`, written test-first | Worked examples plus fast-check properties for the invariants |
 | Business wrappers, `getOwned`, role checks | A test calls every public function as a stranger and expects each one to fail |
 | Activity log helper, used by every mutation | A test asserts the event for each mutation |
-| `recomputeJob` and `recomputeClient`, plus the cache-check helper | The cache check runs after every mutation test |
+| `recomputeJob` and the client's credit, plus the cache-check helper | The cache check runs after every mutation test |
 | Mutations: jobs (create, edit, stage change, lines, items, write-off, cancel), payments (from a job, from a client with a split, refund), costs (job and general), stages (add, rename, reorder, regroup, delete with move), fields (add, archive, restore, type change, options), "No client" | One test per rule from "Rules that are easy to get wrong" in the prompt, named after the rule |
 | Seed: jobs, payments, costs and reminders for both businesses | Both businesses show realistic balances and credit |
 
@@ -723,6 +724,7 @@ Details the doc doesn't cover, settled here so they can be copied into the livin
 | D136 | A merged client can still be edited | `clients.update` takes as many phones and as long a note as the client already has, if that is over the usual 5 phones and 5,000 characters (`roomOn`). It can't grow further, and once it is under the limit the limit holds again | A merge joins both clients' phones and notes, and the next edit of anything was refused with no word about why. |
 | D137 | Photo isn't offered as a type for a new field | The type picker in Settings leaves out `photo`; a field that already has the type keeps it and shows it. The server still knows all eight types of the design | No form shows a photo field yet, so a new one looked broken. Photos go in a record's files. The type comes back with the form that takes it. |
 | D138 | The export is read in pages | `dataExport.page` gives 250 rows of one table at a time (or 4 MB) and says where the next page starts; the browser puts them together (`readExport`) and builds the same zip as before. `dataExport.all` stays for an app still open from before. Replaces the one query of D46 | One answer holds at most 8,192 rows of a table. The history reaches that at about 1,100 jobs, and the owner then couldn't take their data out at all. A record changed while the pages are read can show its state from either moment. |
+| D140 | A long history on the client page | `clients.get` gives a Manager the newest 200 jobs, with every older one that still owes, the newest 200 payments and the newest 50 events, and says when there are more (`moreJobs`, `morePayments`). "Покажи по-стари" under either list reads `clients.olderJobs` or `clients.olderPayments` in pages. They start from the newest row again and the page joins them by id, because what it opened with moves with every new payment. A payment from a client with no split given looks for open jobs the same way. A Worker's page still reads all the client's jobs to find theirs. With [ADR 0013](./adr/0013-client-credit-moves-by-the-difference.md) a client's history has no length at which the page or a payment stops working | The page read every job, payment and event of the client, and stopped opening at about 8,300 payments. The built-in "Без клиент", with every walk-in, gets there first |
 
 ## Spikes
 

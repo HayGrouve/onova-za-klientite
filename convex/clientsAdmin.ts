@@ -74,7 +74,7 @@ async function moveRows<T extends TableNames>(
 /**
  * Merges a duplicate into another client (design doc, "Иван exists twice").
  * Jobs, payments, items, reminders, appointments, files and messages move;
- * credit is recomputed. The merged record stays, marked, for the history.
+ * credit moves with the payments. The merged record stays, marked, for the history.
  */
 export const merge = businessMutation({
   args: { fromId: v.id('clients'), intoId: v.id('clients') },
