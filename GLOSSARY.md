@@ -181,11 +181,11 @@ An optional building block a business can switch on or off: Appointments, Costs,
 _Avoid_: feature, plugin, add-on
 
 **Extra field** · UI: _Поле_ (as in "+ поле")
-A field a business adds to Clients, Jobs or Items, of one of eight types. Archived, never deleted, once it holds data.
+A field a business adds to Clients, Jobs or Items, of one of seven types. Archived, never deleted, once it holds data.
 _Avoid_: custom field, attribute, property
 
-**Field type** · UI: _Текст_, _Дълъг текст_, _Число_, _Сума_, _Дата_, _Да/Не_, _Избор_, _Снимка_
-One of the eight fixed kinds of Extra field: text, long text, number, money, date, yes/no, choice, photo.
+**Field type** · UI: _Текст_, _Дълъг текст_, _Число_, _Сума_, _Дата_, _Да/Не_, _Избор_
+One of the seven fixed kinds of Extra field: text, long text, number, money, date, yes/no, choice. A field made as a photo one (_Снимка_) before that type was dropped keeps working (D137).
 _Avoid_: data type, format
 
 **Choice option** · UI: _Опция_
