@@ -239,16 +239,18 @@ export function RefundForm({
             <p className="text-muted-foreground">
               {METHOD_LABEL[method]()} · {formatDay(date, today)}
             </p>
-            <p>
-              {source?.jobId
-                ? m.refund_split_from_job({
-                    amount: formatMoney(amountCents ?? 0),
-                    title,
-                  })
-                : m.refund_split_from_credit({
-                    amount: formatMoney(amountCents ?? 0),
-                  })}
-            </p>
+            {source && (
+              <p>
+                {source.jobId
+                  ? m.refund_split_from_job({
+                      amount: formatMoney(amountCents ?? 0),
+                      title,
+                    })
+                  : m.refund_split_from_credit({
+                      amount: formatMoney(amountCents ?? 0),
+                    })}
+              </p>
+            )}
           </>
         }
       />

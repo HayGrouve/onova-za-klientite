@@ -77,6 +77,7 @@ async function keepTrying<T>(run: (attempt: number) => Promise<T>) {
  * in too fast to count under them. The answer is then `done: false`, with what
  * it had so far under other names and the command that goes on from there, the
  * client it stopped at included. Run that until one says `done: true`.
+ * Each answer lists only what its own run found, so read all of them.
  */
 export const check = internalAction({
   args: {
@@ -133,7 +134,7 @@ export const check = internalAction({
     const stop = (stopped: 'time' | 'changes', from: string | null) => ({
       done: false as const,
       message:
-        'NOT FINISHED: not every client was checked. Run the command in goOnWith (with --prod if this was production), until the answer says done: true.',
+        'NOT FINISHED: not every client was checked. Run the command in goOnWith (with --prod if this was production), until the answer says done: true. Keep wrongSoFar: the next answer lists only what it finds from here on.',
       stopped,
       checkedSoFar: checked,
       wrongSoFar: wrong,
