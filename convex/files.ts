@@ -62,14 +62,17 @@ async function resolveTarget(
 
 /**
  * An address to upload one file to. A full account (D139) is told here, before
- * anything is sent; whether this file fits is for `save` to say.
+ * anything is sent; whether this file fits is for `save` to say. An Owner with
+ * a logo still gets an address, since a smaller logo may take its place.
  */
 export const generateUploadUrl = businessMutation({
   args: {},
   returns: v.string(),
   handler: async (ctx) => {
     requireRole(ctx.member, 'manager')
-    await requireRoom(ctx, ctx.business._id, 'storageBytes')
+    if (ctx.member.role !== 'owner' || !ctx.business.logoFileId) {
+      await requireRoom(ctx, ctx.business._id, 'storageBytes')
+    }
     await spend(ctx, 'uploadUrl', ctx.user._id)
     return await ctx.storage.generateUploadUrl()
   },
