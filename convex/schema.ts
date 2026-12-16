@@ -327,6 +327,19 @@ export default defineSchema({
     .index('by_business_date', ['businessId', 'date'])
     .index('by_client', ['clientId']),
 
+  // A recount of one client's credit under way (ADR 0013), gone when it ends:
+  // the payments created up to `after` are in `countedCents`.
+  creditChecks: defineTable({
+    businessId: v.id('businesses'),
+    clientId: v.id('clients'),
+    runId: v.string(),
+    startedAt: v.number(),
+    after: v.number(),
+    countedCents: v.number(),
+  })
+    .index('by_client', ['clientId'])
+    .index('by_business', ['businessId']),
+
   allocations: defineTable({
     businessId: v.id('businesses'),
     paymentId: v.id('payments'),

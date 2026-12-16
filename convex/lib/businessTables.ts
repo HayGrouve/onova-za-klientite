@@ -33,6 +33,7 @@ export const DERIVED_TABLES = {
   jobCounts: 'by_business_member',
   jobAssignments: 'by_business',
   jobCountRebuilds: 'by_business',
+  creditChecks: 'by_business',
 } as const
 
 const ALL_TABLES = { ...BUSINESS_TABLES, ...DERIVED_TABLES }

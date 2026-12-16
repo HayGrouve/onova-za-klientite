@@ -259,7 +259,7 @@ export const remove = businessMutation({
     const payment = await getOwned(ctx, 'payments', args.paymentId)
     const { state } = await loadEditState(ctx, payment)
     if (!paymentRemovable(state)) fail('payment.refunded')
-    await removePayment(ctx, payment)
+    await removePayment(ctx, payment._id)
     await logActivity(ctx, {
       type: 'payment.removed',
       clientId: payment.clientId,
@@ -456,7 +456,7 @@ export const update = businessMutation({
     }
     await rewritePayment(
       ctx,
-      payment,
+      payment._id,
       { amountCents: sign * amountCents, ...fields },
       allocations,
     )

@@ -14,7 +14,7 @@ import {
   storeBlob,
 } from './test.setup'
 
-const DERIVED = ['jobCounts', 'jobAssignments'] as const
+const DERIVED = ['jobCounts', 'jobAssignments', 'creditChecks'] as const
 
 afterEach(() => {
   vi.unstubAllEnvs()

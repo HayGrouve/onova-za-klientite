@@ -147,6 +147,8 @@ async function clearBusinessData(
     clients.filter((client) => !client.isNoClient),
   )
   for (const client of clients.filter((item) => item.isNoClient)) {
+    // Its payments were just deleted, all of them.
+    // eslint-disable-next-line no-restricted-syntax
     await ctx.db.patch('clients', client._id, { creditCents: 0 })
   }
 }

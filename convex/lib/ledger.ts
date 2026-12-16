@@ -2,10 +2,12 @@ import type { WithoutSystemFields } from 'convex/server'
 import type { Doc, Id } from '../_generated/dataModel'
 import type { MutationCtx } from '../_generated/server'
 import { creditForJob, jobOwedCents } from '../../shared/allocation'
+import { sumCents } from '../../shared/money'
 import type { BusinessMutationCtx } from './auth'
 import { fail } from './errors'
 import { indexChangedJob, indexInsertedJob, syncAssignments } from './jobIndex'
-import { recomputeClient, recomputeJob, recomputeMoney } from './recompute'
+import { mergeCredit, moveCredit } from './credit'
+import { recomputeJob, recomputeMoney } from './recompute'
 
 /**
  * The ledger: every write to payments, allocations and costs, and to the job
@@ -16,7 +18,12 @@ import { recomputeClient, recomputeJob, recomputeMoney } from './recompute'
  * Inserting and changing a job also keeps what is derived from the jobs
  * (D105, D106): the stage counts and the Worker assignment rows
  * (`jobIndex.ts`). The same goes for the ones that rebuild them.
+ *
+ * A client's credit moves by the difference each change makes (ADR 0013,
+ * `credit.ts`); everything else is recounted from its own few rows.
  */
+
+export { checkCredit, checkCreditPage } from './credit'
 
 export {
   clearJobIndex,
@@ -46,6 +53,9 @@ export type PaymentFields = {
 }
 
 type Allocation = { jobId: Id<'jobs'>; amountCents: number }
+
+const totalCents = (rows: ReadonlyArray<{ amountCents: number }>) =>
+  sumCents(rows.map((row) => row.amountCents))
 
 export async function insertJob(ctx: MutationCtx, job: JobFields) {
   const jobId = await ctx.db.insert('jobs', {
@@ -80,7 +90,7 @@ export async function patchJob(
 /**
  * A merge: every job of one client becomes the other's. The client is neither
  * money nor a count, so nothing is recomputed (the caller moves the client's
- * payments, which refreshes its credit); only the Worker assignment rows,
+ * payments, and their credit with them); only the Worker assignment rows,
  * which copy the client, follow. Returns the jobs moved.
  */
 export async function moveJobsToClient(
@@ -139,8 +149,14 @@ export async function recordPayment(
   await recomputeMoney(ctx, {
     paymentIds: [paymentId],
     jobIds: allocations.map((allocation) => allocation.jobId),
-    clientIds: [clientId],
   })
+  const { _creationTime } = (await ctx.db.get('payments', paymentId))!
+  await moveCredit(ctx, clientId, [
+    {
+      paidAt: _creationTime,
+      cents: fields.amountCents - totalCents(allocations),
+    },
+  ])
   return paymentId
 }
 
@@ -179,29 +195,37 @@ export async function spendCredit(
   if (amountCents <= 0 || amountCents > creditForJob(client.creditCents, job)) {
     fail('credit.notEnough')
   }
-  const payments = await ctx.db
-    .query('payments')
-    .withIndex('by_client', (q) => q.eq('clientId', client._id))
-    .collect()
   let left = amountCents
-  const touched: Array<Id<'payments'>> = []
-  for (const payment of payments) {
-    if (left === 0) break
+  const taken: Array<{ payment: Doc<'payments'>; cents: number }> = []
+  // Reads on only until the amount is found.
+  for await (const payment of ctx.db
+    .query('payments')
+    .withIndex('by_client', (q) => q.eq('clientId', client._id))) {
     const free = payment.amountCents - payment.allocatedCents
     if (payment.amountCents <= 0 || free <= 0) continue
-    const take = Math.min(free, left)
-    await insertAllocations(ctx, payment._id, client._id, [
-      { jobId, amountCents: take },
-    ])
-    touched.push(payment._id)
-    left -= take
+    const cents = Math.min(free, left)
+    taken.push({ payment, cents })
+    left -= cents
+    if (left === 0) break
   }
   if (left > 0) fail('credit.notEnough')
+  for (const { payment, cents } of taken) {
+    await insertAllocations(ctx, payment._id, client._id, [
+      { jobId, amountCents: cents },
+    ])
+  }
   await recomputeMoney(ctx, {
-    paymentIds: touched,
+    paymentIds: taken.map(({ payment }) => payment._id),
     jobIds: [jobId],
-    clientIds: [client._id],
   })
+  await moveCredit(
+    ctx,
+    client._id,
+    taken.map(({ payment, cents }) => ({
+      paidAt: payment._creationTime,
+      cents: -cents,
+    })),
+  )
 }
 
 /**
@@ -211,10 +235,13 @@ export async function spendCredit(
  */
 export async function rewritePayment(
   ctx: BusinessMutationCtx,
-  payment: Doc<'payments'>,
+  paymentId: Id<'payments'>,
   fields: PaymentFields,
   allocations?: Allocation[],
 ) {
+  // Read here: the credit moves by the difference from what is stored now.
+  const payment = await ctx.db.get('payments', paymentId)
+  if (!payment) fail('notFound')
   const rows = await ctx.db
     .query('allocations')
     .withIndex('by_payment', (q) => q.eq('paymentId', payment._id))
@@ -230,8 +257,12 @@ export async function rewritePayment(
       ...rows.map((row) => row.jobId),
       ...(allocations ?? []).map((allocation) => allocation.jobId),
     ],
-    clientIds: [payment.clientId],
   })
+  const freeBefore = payment.amountCents - totalCents(rows)
+  const freeNow = fields.amountCents - totalCents(allocations ?? rows)
+  await moveCredit(ctx, payment.clientId, [
+    { paidAt: payment._creationTime, cents: freeNow - freeBefore },
+  ])
 }
 
 /**
@@ -240,18 +271,23 @@ export async function rewritePayment(
  */
 export async function removePayment(
   ctx: MutationCtx,
-  payment: Doc<'payments'>,
+  paymentId: Id<'payments'>,
 ) {
+  const payment = await ctx.db.get('payments', paymentId)
+  if (!payment) fail('notFound')
   const rows = await ctx.db
     .query('allocations')
     .withIndex('by_payment', (q) => q.eq('paymentId', payment._id))
     .collect()
   for (const row of rows) await ctx.db.delete('allocations', row._id)
   await ctx.db.delete('payments', payment._id)
-  await recomputeMoney(ctx, {
-    jobIds: rows.map((row) => row.jobId),
-    clientIds: [payment.clientId],
-  })
+  await recomputeMoney(ctx, { jobIds: rows.map((row) => row.jobId) })
+  await moveCredit(ctx, payment.clientId, [
+    {
+      paidAt: payment._creationTime,
+      cents: totalCents(rows) - payment.amountCents,
+    },
+  ])
 }
 
 export async function insertCost(
@@ -283,6 +319,8 @@ export async function moveClientMoney(
   fromId: Id<'clients'>,
   intoId: Id<'clients'>,
 ) {
+  // Counted from the rows that move, not from the credit kept.
+  const moved = { payments: 0, allocations: 0 }
   for (const table of ['payments', 'allocations'] as const) {
     const rows = await ctx.db
       .query(table)
@@ -291,7 +329,7 @@ export async function moveClientMoney(
     for (const row of rows) {
       await ctx.db.patch(table, row._id, { clientId: intoId })
     }
+    moved[table] = totalCents(rows)
   }
-  await recomputeClient(ctx, fromId)
-  await recomputeClient(ctx, intoId)
+  await mergeCredit(ctx, fromId, intoId, moved.payments - moved.allocations)
 }
