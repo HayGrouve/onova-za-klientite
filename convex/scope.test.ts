@@ -1,7 +1,13 @@
 // @vitest-environment edge-runtime
 import { describe, expect, it } from 'vitest'
 import { api } from './_generated/api'
-import { addMember, assignJob, setupBusiness, setupConvex } from './test.setup'
+import {
+  addMember,
+  assignJob,
+  setupBusiness,
+  setupConvex,
+  getDoc,
+} from './test.setup'
 import type { TestConvex } from './test.setup'
 
 const TODAY = '2026-10-09'
@@ -30,11 +36,14 @@ const WORKER_READS: Record<string, string> = {
   'calendar:month': 'their jobs and appointments, no reminders (D125)',
   'clients:get': 'only through their jobs, without money',
   'clients:list': 'only the clients of their jobs, without money',
+  'clients:search': 'forbidden',
   'clientsAdmin:findByPhones': 'forbidden',
   'dataExport:all': 'forbidden',
+  'dataExport:page': 'forbidden',
   'fields:list': 'settings',
   'files:list': 'their jobs and items; client files forbidden',
   'import:duplicatesByPhone': 'forbidden',
+  'import:existingNames': 'forbidden',
   'items:byClient': 'forbidden',
   'items:get': 'only through their jobs',
   'jobs:board': 'their jobs, no totals',
@@ -43,6 +52,7 @@ const WORKER_READS: Record<string, string> = {
   'money:headline': 'forbidden',
   'money:summary': 'forbidden',
   'newJob:context': 'forbidden',
+  'newJob:findClients': 'forbidden',
   'offline:snapshot': 'their jobs, appointments and clients',
   'payments:get': "their jobs' share only",
   'push:settings': 'their own',
@@ -187,6 +197,8 @@ describe('a Worker sees only their own work (D89)', () => {
       jobId: mine.jobId,
     })
     expect(page.job.balanceCents).toBe(6000)
+    expect((await getDoc(t, 'jobs', mine.jobId)).costCents).toBeGreaterThan(0)
+    expect(page.job.costCents).toBe(0)
     expect(page.costs).toEqual([])
     expect(page.timeline.some((event) => event.type.startsWith('cost.'))).toBe(
       false,
@@ -401,6 +413,15 @@ describe('a Worker sees only their own work (D89)', () => {
     const { worker, businessId, mine } = await workerBusiness(t)
     await expect(
       worker.query(api.newJob.context, { businessId }),
+    ).rejects.toThrow(/auth.forbidden/)
+    await expect(
+      worker.query(api.newJob.findClients, { businessId, texts: ['Иван'] }),
+    ).rejects.toThrow(/auth.forbidden/)
+    await expect(
+      worker.query(api.clients.search, { businessId, query: 'Иван' }),
+    ).rejects.toThrow(/auth.forbidden/)
+    await expect(
+      worker.query(api.import.existingNames, { businessId, names: ['Иван'] }),
     ).rejects.toThrow(/auth.forbidden/)
     await expect(
       worker.query(api.clientsAdmin.findByPhones, {

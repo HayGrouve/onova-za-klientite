@@ -243,4 +243,21 @@ describe('StartingUp', () => {
       expect(fetch).not.toHaveBeenCalled()
     })
   })
+
+  it('leaves the start text of `/` up only while the app starts', async () => {
+    const text = document.createElement('main')
+    text.id = 'start-text'
+    document.body.prepend(text)
+    act(() => root.render(<StartingUp />))
+    expect(document.getElementById('start-text')).not.toBeNull()
+    // Someone is there (or nobody): another screen takes its place.
+    act(() => root.render(<p />))
+    expect(document.getElementById('start-text')).toBeNull()
+
+    document.body.prepend(text)
+    act(() => root.render(<StartingUp />))
+    await act(() => vi.advanceTimersByTimeAsync(STARTING_UP_MS))
+    expect(find('offline')).not.toBeNull()
+    expect(document.getElementById('start-text')).toBeNull()
+  })
 })

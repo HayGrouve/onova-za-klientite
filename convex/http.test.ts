@@ -1,6 +1,7 @@
 // @vitest-environment edge-runtime
 import { Webhook } from 'standardwebhooks'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { api, internal } from './_generated/api'
 import { OWNER, setupBusiness, setupConvex } from './test.setup'
 import type { TestConvex } from './test.setup'
 
@@ -80,15 +81,19 @@ describe('POST /clerk/webhook', () => {
     expect((await counts(t)).users).toBe(0)
     await t.finishAllScheduledFunctions(() => {})
     await t.finishAllScheduledFunctions(() => {})
-    expect(await counts(t)).toEqual({ users: 0, businesses: 0, events: 1 })
+    expect(await counts(t)).toEqual({ users: 0, businesses: 0, events: 2 })
   })
 
   it('handles a replayed svix-id once', async () => {
     vi.stubEnv('CLERK_WEBHOOK_SIGNING_SECRET', SECRET)
     const t = setupConvex()
-    await deliver(t, userDeleted(OWNER.subject), { id: 'msg_replayed' })
-    // The same person signs up again, then the old delivery is replayed.
     await setupBusiness(t)
+    await t.run((ctx) =>
+      ctx.db.insert('webhookEvents', {
+        eventId: 'msg_replayed',
+        processedAt: Date.now(),
+      }),
+    )
     const replay = await deliver(t, userDeleted(OWNER.subject), {
       id: 'msg_replayed',
     })
@@ -109,6 +114,38 @@ describe('POST /clerk/webhook', () => {
       { id: 'msg_other' },
     )
     expect([unknown.status, other.status]).toEqual([200, 200])
-    expect(await counts(t)).toEqual({ users: 1, businesses: 1, events: 1 })
+    expect(await counts(t)).toEqual({ users: 1, businesses: 1, events: 2 })
+  })
+
+  it('keeps a page still open after the Акаунт is gone from starting it over', async () => {
+    vi.stubEnv('CLERK_WEBHOOK_SIGNING_SECRET', SECRET)
+    const t = setupConvex()
+    const { owner } = await setupBusiness(t)
+    await deliver(t, userDeleted(OWNER.subject))
+    await expect(owner.mutation(api.users.ensureCurrent, {})).rejects.toThrow(
+      /auth.deleted/,
+    )
+    expect((await counts(t)).users).toBe(0)
+  })
+
+  it('refuses a deleted Акаунт that never opened this app', async () => {
+    vi.stubEnv('CLERK_WEBHOOK_SIGNING_SECRET', SECRET)
+    const t = setupConvex()
+    await deliver(t, userDeleted(OWNER.subject))
+    await expect(
+      t.withIdentity(OWNER).mutation(api.users.ensureCurrent, {}),
+    ).rejects.toThrow(/auth.deleted/)
+  })
+
+  it('lets the person start over after Изтрий данните or an erase by hand', async () => {
+    const t = setupConvex()
+    const { owner } = await setupBusiness(t)
+    await owner.mutation(api.account.deleteMyData, {})
+    await owner.mutation(api.users.ensureCurrent, {})
+    await t.mutation(internal.account.eraseByClerkUserId, {
+      clerkUserId: OWNER.subject,
+    })
+    await owner.mutation(api.users.ensureCurrent, {})
+    expect((await counts(t)).users).toBe(1)
   })
 })

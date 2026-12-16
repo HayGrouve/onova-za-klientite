@@ -6,6 +6,7 @@ import { NewJobForm } from '#/components/new-job/new-job-form'
 import { Spinner } from '#/components/ui/spinner'
 import { useViewer } from '#/hooks/use-viewer'
 import { m } from '#/paraglide/messages.js'
+import { withFound } from '#/components/new-job/use-known-clients'
 import { isValidDate } from '../../../shared/dates'
 
 export const Route = createFileRoute('/_app/new')({
@@ -33,7 +34,18 @@ function NewJobPage() {
   const settings = useQuery(api.businesses.settings, {
     businessId: business._id,
   })
-  if (!context || !settings) {
+  // Opened from a client or item the lists had no room for (D133).
+  const missing =
+    context?.more &&
+    ((clientId && !context.clients.some((entry) => entry.id === clientId)) ||
+      (itemId && !context.items.some((entry) => entry.id === itemId)))
+  const found = useQuery(
+    api.newJob.findClients,
+    missing && clientId
+      ? { businessId: business._id, texts: [], clientId }
+      : 'skip',
+  )
+  if (!context || !settings || (missing && clientId && !found)) {
     return (
       <CenteredMessage>
         <Spinner className="size-6 text-muted-foreground" />
@@ -41,9 +53,11 @@ function NewJobPage() {
       </CenteredMessage>
     )
   }
+  const clients = withFound(context.clients, found?.clients)
+  const items = withFound(context.items, found?.items)
   // Anything that isn't in this business's lists is ignored: "+" opens blank.
-  const client = context.clients.find((item) => item.id === clientId)
-  const item = context.items.find(
+  const client = clients.find((entry) => entry.id === clientId)
+  const item = items.find(
     (entry) => entry.id === itemId && entry.clientId === client?.id,
   )
   // A new job can start anywhere but Cancelled.
@@ -52,7 +66,7 @@ function NewJobPage() {
     <NewJobForm
       key={business._id}
       business={business}
-      clients={context.clients}
+      clients={clients}
       services={context.services}
       stages={stages}
       start={
@@ -63,7 +77,8 @@ function NewJobPage() {
             }
           : undefined
       }
-      items={context.items}
+      items={items}
+      more={context.more ?? false}
       startDate={date}
     />
   )

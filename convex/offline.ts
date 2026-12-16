@@ -1,5 +1,7 @@
 import { v } from 'convex/values'
 import { addDays, isValidDate, sofiaTimeToUtc } from '../shared/dates'
+import { CLIENT_LIST_MAX } from '../shared/search'
+import type { Doc } from './_generated/dataModel'
 import { businessQuery } from './lib/auth'
 import { fail } from './lib/errors'
 import {
@@ -11,7 +13,6 @@ import {
 } from './lib/scope'
 
 const MAX_JOBS = 300
-const MAX_CLIENTS = 2000
 
 /**
  * What must survive a basement with no signal (ADR 0010): today's and open
@@ -76,24 +77,31 @@ export const snapshot = businessQuery({
       const job = item.jobId ? await ctx.db.get('jobs', item.jobId) : null
       if (seesAppointment(ctx.member, item, job)) visibleAppointments.push(item)
     }
-    const workerClientIds = worker
-      ? new Set<string>(
-          (await workerAssignments(ctx)).map((row) => row.clientId),
-        )
-      : null
-
-    const clients = (
-      await ctx.db
+    // The first clients by name, then those of the jobs kept, so a job never
+    // loses its client's name and phone, however many clients there are (D133).
+    // A Worker's are read one by one: the list isn't theirs to look through.
+    const clients = new Map<string, Doc<'clients'>>()
+    if (!worker) {
+      for (const client of await ctx.db
         .query('clients')
         .withIndex('by_business_name', (q) => q.eq('businessId', business._id))
-        .take(MAX_CLIENTS)
-    ).filter(
-      (client) =>
-        client.mergedIntoId === undefined &&
-        (!workerClientIds || workerClientIds.has(client._id)),
-    )
+        .take(CLIENT_LIST_MAX))
+        clients.set(client._id, client)
+    }
+    const alsoNeeded = [
+      ...visibleJobs.map((job) => job.clientId),
+      ...(worker ? (await workerAssignments(ctx)).map((r) => r.clientId) : []),
+    ]
+    for (const clientId of alsoNeeded) {
+      if (clients.has(clientId)) continue
+      const client = await ctx.db.get('clients', clientId)
+      if (client) clients.set(clientId, client)
+    }
+    const keptClients = [...clients.values()]
+      .filter((client) => client.mergedIntoId === undefined)
+      .sort((a, b) => (a.name < b.name ? -1 : 1))
     const clientName = new Map(
-      clients.map((client) => [client._id as string, client.name]),
+      keptClients.map((client) => [client._id as string, client.name]),
     )
 
     return {
@@ -130,7 +138,7 @@ export const snapshot = businessQuery({
         allDay: item.allDay,
         label: item.label,
       })),
-      clients: clients.map((client) => ({
+      clients: keptClients.map((client) => ({
         _id: client._id,
         name: client.name,
         isNoClient: client.isNoClient,

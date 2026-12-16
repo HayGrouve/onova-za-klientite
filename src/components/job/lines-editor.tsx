@@ -4,11 +4,14 @@ import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { api } from '../../../convex/_generated/api'
 import type { Doc, Id } from '../../../convex/_generated/dataModel'
+import {
+  NewerVersionNotice,
+  useNewerVersion,
+} from '#/components/newer-version-notice'
 import { Button } from '#/components/ui/button'
 import { FieldError } from '#/components/ui/field'
 import { Input } from '#/components/ui/input'
 import { Spinner } from '#/components/ui/spinner'
-import { runChange } from '#/lib/change'
 import { m } from '#/paraglide/messages.js'
 import {
   formatMoney,
@@ -16,6 +19,7 @@ import {
   moneyInputText,
   parseMoney,
 } from '../../../shared/money'
+import { sameValue } from '../../../shared/newer-version'
 import { formatQuantity, parseQuantity } from '../../../shared/quantity'
 
 type Line = Doc<'jobs'>['lines'][number]
@@ -62,13 +66,22 @@ export function LinesEditor({
   onDirtyChange?: (dirty: boolean) => void
 }) {
   const setLines = useMutation(api.jobs.setLines)
-  const [opened] = useState(() => JSON.stringify(job.lines.map(toRow)))
-  const [rows, setRows] = useState<Row[]>(job.lines.map(toRow))
+  // The lines as the editor was filled from them: `job` follows the server.
+  const [opened, setOpened] = useState(job.lines)
+  const [rows, setRows] = useState<Row[]>(() => opened.map(toRow))
+  const newer = useNewerVersion()
+  // Someone changed the lines since the editor was opened (D129).
+  const changedElsewhere = !sameValue(opened, job.lines)
+  const loadNewer = () => {
+    setRows(job.lines.map(toRow))
+    setOpened(job.lines)
+    newer.settle()
+  }
   const [saving, setSaving] = useState(false)
   const [tried, setTried] = useState(false)
   // The row to move focus to once it is on screen.
   const focusRow = useRef<string>(undefined)
-  const dirty = JSON.stringify(rows) !== opened
+  const dirty = !sameValue(rows, opened.map(toRow))
   useEffect(() => {
     onDirtyChange?.(dirty)
   }, [dirty, onDirtyChange])
@@ -133,7 +146,7 @@ export function LinesEditor({
       return
     }
     setSaving(true)
-    const saved = await runChange(async () => {
+    const saved = await newer.run(async () => {
       await setLines({
         businessId,
         jobId: job._id,
@@ -144,6 +157,7 @@ export function LinesEditor({
           unitPriceCents: unitPriceCents ?? 0,
           ...(row.serviceId ? { serviceId: row.serviceId } : {}),
         })),
+        opened,
       })
       toast.success(m.saved())
       onDone()
@@ -306,6 +320,13 @@ export function LinesEditor({
         <PlusIcon data-icon="inline-start" />
         {m.job_add_line()}
       </Button>
+      {!saving && (newer.refused || changedElsewhere) && (
+        <NewerVersionNotice
+          fields={[m.job_lines()]}
+          help={m.newer_version_lines_help()}
+          onLoad={loadNewer}
+        />
+      )}
       <div className="flex items-center justify-between gap-3">
         <span className="font-medium">
           {m.job_lines_total({ amount: formatMoney(total) })}

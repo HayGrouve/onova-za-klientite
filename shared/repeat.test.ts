@@ -1,8 +1,9 @@
 import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
-import { sofiaTimeToUtc } from './dates'
+import { addDays, sofiaTimeToUtc } from './dates'
 import {
   REPEAT_CHOICES,
+  firstRepeatFrom,
   nextJobDate,
   nextRepeatDate,
   pickJobDate,
@@ -178,6 +179,64 @@ describe('a monthly series keeps its day of the month', () => {
   })
 })
 
+describe('firstRepeatFrom (D131)', () => {
+  const weekly = { every: 1, unit: 'week' } as const
+  const monthly = { every: 1, unit: 'month' } as const
+
+  it('is the usual next date when that is still ahead, or today', () => {
+    expect(firstRepeatFrom('2026-10-07', weekly, '2026-10-07')).toBe(
+      '2026-10-14',
+    )
+    expect(firstRepeatFrom('2026-10-07', weekly, '2026-10-14')).toBe(
+      '2026-10-14',
+    )
+  })
+
+  it('skips the days that have passed and keeps the weekday', () => {
+    expect(firstRepeatFrom('2025-10-08', weekly, '2026-10-07')).toBe(
+      '2026-10-07',
+    )
+    expect(
+      firstRepeatFrom('2025-10-08', { every: 2, unit: 'week' }, '2026-10-08'),
+    ).toBe('2026-10-21')
+  })
+
+  it('keeps the day of the month through the short months it skips', () => {
+    expect(firstRepeatFrom('2026-01-31', monthly, '2026-03-01')).toBe(
+      '2026-03-31',
+    )
+    expect(
+      firstRepeatFrom(
+        '2026-02-28',
+        { ...monthly, anchorDay: 31 },
+        '2026-04-30',
+      ),
+    ).toBe('2026-04-30')
+  })
+
+  it('is the date walking the series one by one would reach', () => {
+    fc.assert(
+      fc.property(
+        fc.constantFrom('week' as const, 'month' as const),
+        fc.integer({ min: 1, max: 12 }),
+        fc.integer({ min: 0, max: 900 }),
+        (unit, every, late) => {
+          const start = '2024-01-31'
+          const from = addDays(start, late)
+          let repeat: Parameters<typeof nextRepeatDate>[1] = { every, unit }
+          let date = start
+          do {
+            const next = nextRepeatDate(date, repeat)
+            repeat = { ...repeat, anchorDay: repeatAnchorDay(date, repeat) }
+            date = next
+          } while (date < from)
+          expect(firstRepeatFrom(start, { every, unit }, from)).toBe(date)
+        },
+      ),
+    )
+  })
+})
+
 describe('pickJobDate (D41)', () => {
   it('is the last appointment that is not cancelled, as a Sofia date', () => {
     const found = pickJobDate({
@@ -237,6 +296,7 @@ describe('nextJobDate', () => {
       nextJobDate(
         { appointments: [{ start: at('2026-10-07') }] },
         { every: 3, unit: 'month' },
+        '2026-10-08',
       ),
     ).toBe('2027-01-07')
     expect(
@@ -246,13 +306,18 @@ describe('nextJobDate', () => {
           every: 1,
           unit: 'week',
         },
+        '2026-10-08',
       ),
     ).toBe('2026-10-14')
   })
 
   it('is null when the job has no date', () => {
     expect(
-      nextJobDate({ appointments: [] }, { every: 1, unit: 'month' }),
+      nextJobDate(
+        { appointments: [] },
+        { every: 1, unit: 'month' },
+        '2026-10-08',
+      ),
     ).toBeNull()
   })
 })

@@ -19,10 +19,10 @@ importers:
         version: 1.6.5(@tanstack/react-router@1.170.41(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(@tanstack/react-start@1.168.60(crossws@0.4.15(srvx@0.11.22))(esbuild@0.27.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(rolldown@1.2.12)(vite@8.3.3(@types/node@22.20.5)(esbuild@0.27.0)(jiti@2.7.0)(yaml@2.9.1)))(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@convex-dev/rate-limiter':
         specifier: 0.4.1
-        version: 0.4.1(convex@1.46.0(@clerk/react@6.17.6(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react@19.3.0))(hono@4.13.13)(react@19.3.0)(typescript@6.0.3)(zod@3.25.76)
+        version: 0.4.1(convex@1.48.0(@clerk/react@6.17.6(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react@19.3.0))(hono@4.13.27)(react@19.3.0)(typescript@6.0.3)(zod@3.25.76)
       '@convex-dev/workpool':
         specifier: 0.4.13
-        version: 0.4.13(convex-helpers@0.1.127(convex@1.46.0(@clerk/react@6.17.6(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react@19.3.0))(hono@4.13.13)(react@19.3.0)(typescript@6.0.3)(zod@3.25.76))(convex@1.46.0(@clerk/react@6.17.6(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react@19.3.0))(react@19.3.0)
+        version: 0.4.13(convex-helpers@0.1.132(convex@1.48.0(@clerk/react@6.17.6(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react@19.3.0))(hono@4.13.27)(react@19.3.0)(typescript@6.0.3)(zod@3.25.76))(convex@1.48.0(@clerk/react@6.17.6(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react@19.3.0))(react@19.3.0)
       '@fontsource-variable/onest':
         specifier: ^5.3.1
         version: 5.3.1
@@ -45,11 +45,11 @@ importers:
         specifier: ^0.4.0
         version: 0.4.0
       convex:
-        specifier: ^1.46.0
-        version: 1.46.0(@clerk/react@6.17.6(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react@19.3.0)
+        specifier: ^1.48.0
+        version: 1.48.0(@clerk/react@6.17.6(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react@19.3.0)
       convex-helpers:
-        specifier: ^0.1.127
-        version: 0.1.127(convex@1.46.0(@clerk/react@6.17.6(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react@19.3.0))(hono@4.13.13)(react@19.3.0)(typescript@6.0.3)(zod@3.25.76)
+        specifier: ^0.1.132
+        version: 0.1.132(convex@1.48.0(@clerk/react@6.17.6(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react@19.3.0))(hono@4.13.27)(react@19.3.0)(typescript@6.0.3)(zod@3.25.76)
       fflate:
         specifier: ^0.8.3
         version: 0.8.3
@@ -98,7 +98,7 @@ importers:
         version: 2.2.43(@playwright/test@1.63.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@convex-dev/eslint-plugin':
         specifier: ^5.0.0
-        version: 5.0.0(convex@1.46.0(@clerk/react@6.17.6(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react@19.3.0))(eslint@9.39.5(jiti@2.7.0))(typescript@6.0.3)
+        version: 5.0.0(convex@1.48.0(@clerk/react@6.17.6(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react@19.3.0))(eslint@9.39.5(jiti@2.7.0))(typescript@6.0.3)
       '@edge-runtime/vm':
         specifier: ^5.0.0
         version: 5.0.0
@@ -131,7 +131,7 @@ importers:
         version: 6.1.2(vite@8.3.3(@types/node@22.20.5)(esbuild@0.27.0)(jiti@2.7.0)(yaml@2.9.1))
       convex-test:
         specifier: ^0.0.60
-        version: 0.0.60(convex@1.46.0(@clerk/react@6.17.6(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react@19.3.0))
+        version: 0.0.60(convex@1.48.0(@clerk/react@6.17.6(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react@19.3.0))
       eslint:
         specifier: ^9.20.0
         version: 9.39.5(jiti@2.7.0)
@@ -2341,8 +2341,8 @@ packages:
   convert-source-map@2.0.0:
     resolution: {integrity: sha512-Kvp459HrV2FEJ1CAsi1Ku+MY3kasH19TFykTz2xWmMeq6bk2NU3XXvfJ+Q61m0xktWwt+1HSYf3JZsTms3aRJg==}
 
-  convex-helpers@0.1.127:
-    resolution: {integrity: sha512-WG8QVcpFeyRhACjif0kvqXRp8Xhp9N+NL1PLffx9pkSUJfXE3MEve13npznjNkNnJE9GhqwPnBCSs2fhO9/3Sw==}
+  convex-helpers@0.1.132:
+    resolution: {integrity: sha512-h5VZET4cGo7/gN0fkJCD8udIo7Eeks75XsiVyL09H+wK47KAEg1g0JthMYaUERyUfcIjXz9CYZZnipN1dkGPWQ==}
     hasBin: true
     peerDependencies:
       '@standard-schema/spec': ^1.0.0
@@ -2368,8 +2368,8 @@ packages:
     peerDependencies:
       convex: ^1.43.0
 
-  convex@1.46.0:
-    resolution: {integrity: sha512-dhBwDQTZDOhi5SUGAX17EWNehCdNq6/UFrSL0eLZuGfMkdsQbCVWVRZCzbZ5CF+/pgvoGxtApbEoTSipqL4JTw==}
+  convex@1.48.0:
+    resolution: {integrity: sha512-M9jEgTvCN8ziP/VgQQUH+j0ijM7g+NmQd8tFlvETK8/HMC/aaqHZwcu4hBO30X5DV2VIyYK4mOoLQGIb1766ew==}
     engines: {node: '>=20.0.0', npm: '>=7.0.0'}
     hasBin: true
     peerDependencies:
@@ -2977,8 +2977,8 @@ packages:
     resolution: {integrity: sha512-Ox1pJVrDCyGHMG9CFg1tmrRUMRPRsAWYc/PinY0XzJU4K7y7vjNoLKIQ7BR5UJMCxNN8EM1MNDmHWA/B3aZUuw==}
     engines: {node: '>=6'}
 
-  hono@4.13.13:
-    resolution: {integrity: sha512-CQ46U0ZkAGmbT/4UxdzzGJpacP2IeKgY4a5/tOI9AABbpOMfK739wfDXmv1usCk+3RkKj1hQy4/fjhiwa2xlrA==}
+  hono@4.13.27:
+    resolution: {integrity: sha512-5C6wX4P3eIpQpE7bLNu5ED904q9OrKPP4DkXBlu/PAW20332ttTi/bbZF9j5PC60g7jkSxe6BOzkB6XLciq2mQ==}
     engines: {node: '>=16.9.0'}
 
   hookable@6.1.2:
@@ -3917,15 +3917,15 @@ packages:
     resolution: {integrity: sha512-1gnZf7DFcoIcajTjTwjwuDjzuz4PPcY2StKPlsGAQ1+YH20IRVrBaXSWmdjowTJ6u8Rc01PoYOGHXfP1mYcZNQ==}
     engines: {node: '>= 18'}
 
-  seroval-plugins@1.6.8:
-    resolution: {integrity: sha512-N7mWAMydj89EnYTHtRpS3LBrAz3J9O6oVrqpuXuvlAHfAUG8WEKqtbAd7SBiJNY5NfCAFhSdyAh7wI4Shjqy4g==}
-    engines: {node: '>=10'}
+  seroval-plugins@1.9.1:
+    resolution: {integrity: sha512-tu5L02e0+ebhJpw7ODw10mUvGiRiAJxswfW8qqNEyCA+FjXGOutG48e3sp/kkMY9Fs9xrBVs+JI94SNstRTpDw==}
+    engines: {node: '>=20'}
     peerDependencies:
-      seroval: ^1.0
+      seroval: ^1.8.0
 
-  seroval@1.6.8:
-    resolution: {integrity: sha512-HlSgSAkTk4EqHcje1ptJjfZi1YDv5KbhVJ/d3P7T/nAXua2VmDu+AKDX5VTdFfZf48nDkWB2TKYt0DrCSa+3wg==}
-    engines: {node: '>=10'}
+  seroval@1.9.4:
+    resolution: {integrity: sha512-BJkJTbVUlkbQhP5E2ItIL5Ud5wb3wpJTBC0u1SjD/Ga64rhd1pE5M3vUsf8MjNG+neFgJod0zYobrW815qOw4w==}
+    engines: {node: '>=20'}
 
   serve-static@2.2.1:
     resolution: {integrity: sha512-xRXBn0pPqQTVQiC8wyQrKs2MOlX24zQ0POGaj0kultvoOCstBQM5yvOhAVSUwOMjQtTvsPWoNCHfPGwaaQJhTw==}
@@ -4591,8 +4591,8 @@ packages:
   zod@3.25.76:
     resolution: {integrity: sha512-gzUt/qt81nXsFGKIFcC3YnfEAx5NkunCfnDlvuBSSFS02bcXu4Lmea0AFIUwbLWxWPx3d9p8S5QoaujKcNQxcQ==}
 
-  zod@4.6.5:
-    resolution: {integrity: sha512-v5l/aFXZQeai4awLbOpSoHecE9UiMrnfx75tEXLjNonXVARxQ5mOeipTjROUchszUNCqnE+hqAMujRsRHsut2Q==}
+  zod@4.6.7:
+    resolution: {integrity: sha512-g8W2D2kU6a8untc053fX1uVBKzM7yqAxW/3zwk83+6RyF2+SKOuV+c0wBDhUwzV1PaGapmZH+rmcUzPf+3CGwg==}
 
 snapshots:
 
@@ -4929,15 +4929,15 @@ snapshots:
       - react
       - react-dom
 
-  '@convex-dev/batch-worker@0.2.2(convex@1.46.0(@clerk/react@6.17.6(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react@19.3.0))(react@19.3.0)':
+  '@convex-dev/batch-worker@0.2.2(convex@1.48.0(@clerk/react@6.17.6(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react@19.3.0))(react@19.3.0)':
     dependencies:
-      convex: 1.46.0(@clerk/react@6.17.6(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react@19.3.0)
+      convex: 1.48.0(@clerk/react@6.17.6(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react@19.3.0)
       react: 19.3.0
 
-  '@convex-dev/batch-worker@0.3.5(convex@1.46.0(@clerk/react@6.17.6(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react@19.3.0))(hono@4.13.13)(react@19.3.0)(typescript@6.0.3)(zod@3.25.76)':
+  '@convex-dev/batch-worker@0.3.5(convex@1.48.0(@clerk/react@6.17.6(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react@19.3.0))(hono@4.13.27)(react@19.3.0)(typescript@6.0.3)(zod@3.25.76)':
     dependencies:
-      convex: 1.46.0(@clerk/react@6.17.6(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react@19.3.0)
-      convex-helpers: 0.1.127(convex@1.46.0(@clerk/react@6.17.6(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react@19.3.0))(hono@4.13.13)(react@19.3.0)(typescript@6.0.3)(zod@3.25.76)
+      convex: 1.48.0(@clerk/react@6.17.6(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react@19.3.0)
+      convex-helpers: 0.1.132(convex@1.48.0(@clerk/react@6.17.6(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react@19.3.0))(hono@4.13.27)(react@19.3.0)(typescript@6.0.3)(zod@3.25.76)
     transitivePeerDependencies:
       - '@standard-schema/spec'
       - hono
@@ -4945,20 +4945,20 @@ snapshots:
       - typescript
       - zod
 
-  '@convex-dev/eslint-plugin@5.0.0(convex@1.46.0(@clerk/react@6.17.6(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react@19.3.0))(eslint@9.39.5(jiti@2.7.0))(typescript@6.0.3)':
+  '@convex-dev/eslint-plugin@5.0.0(convex@1.48.0(@clerk/react@6.17.6(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react@19.3.0))(eslint@9.39.5(jiti@2.7.0))(typescript@6.0.3)':
     dependencies:
       '@typescript-eslint/types': 8.58.2
       '@typescript-eslint/utils': 8.58.2(eslint@9.39.5(jiti@2.7.0))(typescript@6.0.3)
-      convex: 1.46.0(@clerk/react@6.17.6(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react@19.3.0)
+      convex: 1.48.0(@clerk/react@6.17.6(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react@19.3.0)
     transitivePeerDependencies:
       - eslint
       - supports-color
       - typescript
 
-  '@convex-dev/rate-limiter@0.4.1(convex@1.46.0(@clerk/react@6.17.6(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react@19.3.0))(hono@4.13.13)(react@19.3.0)(typescript@6.0.3)(zod@3.25.76)':
+  '@convex-dev/rate-limiter@0.4.1(convex@1.48.0(@clerk/react@6.17.6(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react@19.3.0))(hono@4.13.27)(react@19.3.0)(typescript@6.0.3)(zod@3.25.76)':
     dependencies:
-      '@convex-dev/batch-worker': 0.3.5(convex@1.46.0(@clerk/react@6.17.6(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react@19.3.0))(hono@4.13.13)(react@19.3.0)(typescript@6.0.3)(zod@3.25.76)
-      convex: 1.46.0(@clerk/react@6.17.6(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react@19.3.0)
+      '@convex-dev/batch-worker': 0.3.5(convex@1.48.0(@clerk/react@6.17.6(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react@19.3.0))(hono@4.13.27)(react@19.3.0)(typescript@6.0.3)(zod@3.25.76)
+      convex: 1.48.0(@clerk/react@6.17.6(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react@19.3.0)
     optionalDependencies:
       react: 19.3.0
     transitivePeerDependencies:
@@ -4967,11 +4967,11 @@ snapshots:
       - typescript
       - zod
 
-  '@convex-dev/workpool@0.4.13(convex-helpers@0.1.127(convex@1.46.0(@clerk/react@6.17.6(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react@19.3.0))(hono@4.13.13)(react@19.3.0)(typescript@6.0.3)(zod@3.25.76))(convex@1.46.0(@clerk/react@6.17.6(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react@19.3.0))(react@19.3.0)':
+  '@convex-dev/workpool@0.4.13(convex-helpers@0.1.132(convex@1.48.0(@clerk/react@6.17.6(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react@19.3.0))(hono@4.13.27)(react@19.3.0)(typescript@6.0.3)(zod@3.25.76))(convex@1.48.0(@clerk/react@6.17.6(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react@19.3.0))(react@19.3.0)':
     dependencies:
-      '@convex-dev/batch-worker': 0.2.2(convex@1.46.0(@clerk/react@6.17.6(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react@19.3.0))(react@19.3.0)
-      convex: 1.46.0(@clerk/react@6.17.6(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react@19.3.0)
-      convex-helpers: 0.1.127(convex@1.46.0(@clerk/react@6.17.6(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react@19.3.0))(hono@4.13.13)(react@19.3.0)(typescript@6.0.3)(zod@3.25.76)
+      '@convex-dev/batch-worker': 0.2.2(convex@1.48.0(@clerk/react@6.17.6(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react@19.3.0))(react@19.3.0)
+      convex: 1.48.0(@clerk/react@6.17.6(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react@19.3.0)
+      convex-helpers: 0.1.132(convex@1.48.0(@clerk/react@6.17.6(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react@19.3.0))(hono@4.13.27)(react@19.3.0)(typescript@6.0.3)(zod@3.25.76)
     transitivePeerDependencies:
       - react
 
@@ -5223,9 +5223,9 @@ snapshots:
 
   '@fontsource-variable/onest@5.3.1': {}
 
-  '@hono/node-server@2.1.4(hono@4.13.13)':
+  '@hono/node-server@2.1.4(hono@4.13.27)':
     dependencies:
-      hono: 4.13.13
+      hono: 4.13.27
 
   '@humanfs/core@0.19.2':
     dependencies:
@@ -5402,7 +5402,7 @@ snapshots:
 
   '@modelcontextprotocol/sdk@1.32.1(zod@3.25.76)':
     dependencies:
-      '@hono/node-server': 2.1.4(hono@4.13.13)
+      '@hono/node-server': 2.1.4(hono@4.13.27)
       ajv: 8.20.0
       ajv-formats: 3.0.1(ajv@8.20.0)
       content-type: 1.0.5
@@ -5412,7 +5412,7 @@ snapshots:
       eventsource-parser: 3.1.1
       express: 5.2.1
       express-rate-limit: 8.7.1(express@5.2.1)
-      hono: 4.13.13
+      hono: 4.13.27
       jose: 6.2.12
       json-schema-typed: 8.0.2
       pkce-challenge: 5.0.1
@@ -5946,8 +5946,8 @@ snapshots:
     dependencies:
       '@tanstack/history': 1.162.4
       cookie-es: 3.1.1
-      seroval: 1.6.8
-      seroval-plugins: 1.6.8(seroval@1.6.8)
+      seroval: 1.9.4
+      seroval-plugins: 1.9.1(seroval@1.9.4)
 
   '@tanstack/router-generator@1.167.40':
     dependencies:
@@ -5958,7 +5958,7 @@ snapshots:
       jiti: 2.7.0
       magic-string: 0.30.21
       prettier: 3.9.9
-      zod: 4.6.5
+      zod: 4.6.7
     transitivePeerDependencies:
       - supports-color
 
@@ -5972,7 +5972,7 @@ snapshots:
       '@tanstack/router-utils': 1.162.3
       chokidar: 5.0.0
       unplugin: 3.4.0(esbuild@0.27.0)(rolldown@1.2.12)(vite@8.3.3(@types/node@22.20.5)(esbuild@0.27.0)(jiti@2.7.0)(yaml@2.9.1))
-      zod: 4.6.5
+      zod: 4.6.7
     optionalDependencies:
       '@tanstack/react-router': 1.170.41(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       vite: 8.3.3(@types/node@22.20.5)(esbuild@0.27.0)(jiti@2.7.0)(yaml@2.9.1)
@@ -6004,7 +6004,7 @@ snapshots:
       '@tanstack/router-core': 1.171.34
       '@tanstack/start-fn-stubs': 1.162.0
       '@tanstack/start-storage-context': 1.167.36
-      seroval: 1.6.8
+      seroval: 1.9.4
 
   '@tanstack/start-fn-stubs@1.162.0': {}
 
@@ -6023,14 +6023,14 @@ snapshots:
       lightningcss: 1.33.0
       pathe: 2.0.3
       picomatch: 4.0.7
-      seroval: 1.6.8
+      seroval: 1.9.4
       source-map: 0.7.6
       srvx: 0.11.22
       tinyglobby: 0.2.17
       ufo: 1.6.4
       vitefu: 1.1.3(vite@8.3.3(@types/node@22.20.5)(esbuild@0.27.0)(jiti@2.7.0)(yaml@2.9.1))
       xmlbuilder2: 4.0.3
-      zod: 4.6.5
+      zod: 4.6.7
     optionalDependencies:
       vite: 8.3.3(@types/node@22.20.5)(esbuild@0.27.0)(jiti@2.7.0)(yaml@2.9.1)
     transitivePeerDependencies:
@@ -6055,7 +6055,7 @@ snapshots:
       '@tanstack/start-storage-context': 1.167.36
       fetchdts: 0.1.7
       h3-v2: h3@2.0.1-rc.20(crossws@0.4.15(srvx@0.11.22))
-      seroval: 1.6.8
+      seroval: 1.9.4
     transitivePeerDependencies:
       - crossws
 
@@ -6566,20 +6566,20 @@ snapshots:
 
   convert-source-map@2.0.0: {}
 
-  convex-helpers@0.1.127(convex@1.46.0(@clerk/react@6.17.6(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react@19.3.0))(hono@4.13.13)(react@19.3.0)(typescript@6.0.3)(zod@3.25.76):
+  convex-helpers@0.1.132(convex@1.48.0(@clerk/react@6.17.6(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react@19.3.0))(hono@4.13.27)(react@19.3.0)(typescript@6.0.3)(zod@3.25.76):
     dependencies:
-      convex: 1.46.0(@clerk/react@6.17.6(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react@19.3.0)
+      convex: 1.48.0(@clerk/react@6.17.6(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react@19.3.0)
     optionalDependencies:
-      hono: 4.13.13
+      hono: 4.13.27
       react: 19.3.0
       typescript: 6.0.3
       zod: 3.25.76
 
-  convex-test@0.0.60(convex@1.46.0(@clerk/react@6.17.6(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react@19.3.0)):
+  convex-test@0.0.60(convex@1.48.0(@clerk/react@6.17.6(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react@19.3.0)):
     dependencies:
-      convex: 1.46.0(@clerk/react@6.17.6(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react@19.3.0)
+      convex: 1.48.0(@clerk/react@6.17.6(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react@19.3.0)
 
-  convex@1.46.0(@clerk/react@6.17.6(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react@19.3.0):
+  convex@1.48.0(@clerk/react@6.17.6(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react@19.3.0):
     dependencies:
       esbuild: 0.27.0
       prettier: 3.9.9
@@ -7173,7 +7173,7 @@ snapshots:
 
   hex-rgb@4.3.0: {}
 
-  hono@4.13.13: {}
+  hono@4.13.27: {}
 
   hookable@6.1.2: {}
 
@@ -7375,7 +7375,7 @@ snapshots:
       tinyglobby: 0.2.17
       unbash: 4.0.12
       yaml: 2.9.1
-      zod: 4.6.5
+      zod: 4.6.7
 
   kysely@0.28.17: {}
 
@@ -8035,11 +8035,11 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  seroval-plugins@1.6.8(seroval@1.6.8):
+  seroval-plugins@1.9.1(seroval@1.9.4):
     dependencies:
-      seroval: 1.6.8
+      seroval: 1.9.4
 
-  seroval@1.6.8: {}
+  seroval@1.9.4: {}
 
   serve-static@2.2.1:
     dependencies:
@@ -8573,4 +8573,4 @@ snapshots:
 
   zod@3.25.76: {}
 
-  zod@4.6.5: {}
+  zod@4.6.7: {}

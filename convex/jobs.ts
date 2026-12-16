@@ -1,7 +1,9 @@
 import { v } from 'convex/values'
-import type { Doc } from './_generated/dataModel'
+import type { Doc, Id } from './_generated/dataModel'
+import type { QueryCtx } from './_generated/server'
 import { BOARD_CLOSED_LIMIT, boardColumn } from '../shared/board'
 import { STAGE_GROUPS, isOpenGroup, stagesFor } from '../shared/stages'
+import type { StageGroup } from '../shared/stages'
 import { logActivity } from './lib/activity'
 import {
   businessMutation,
@@ -12,6 +14,7 @@ import {
 import { queryNow } from './lib/clock'
 import { fail } from './lib/errors'
 import { mergeExtra } from './lib/extra'
+import { refuseOverNewer } from './lib/newerVersion'
 import { listExtra, listFieldIds } from './lib/listFields'
 import { moveJobToStage } from './lib/moveJob'
 import {
@@ -44,6 +47,7 @@ import {
 import { vExtra, vJobLine, vRepeatUnit, vStageGroup } from './validators'
 
 const vClearableString = v.optional(v.union(v.string(), v.null()))
+const vStoredString = v.union(v.string(), v.null())
 
 export const create = businessMutation({
   args: vCreateJobArgs.fields,
@@ -63,6 +67,17 @@ export const update = businessMutation({
     address: vClearableString,
     notes: vClearableString,
     extra: v.optional(vExtra),
+    /** What the form opened with (D129). Older app versions don't send it. */
+    opened: v.optional(
+      v.object({
+        title: v.string(),
+        typedPriceCents: v.optional(v.union(v.number(), v.null())),
+        dueDate: vStoredString,
+        address: vStoredString,
+        notes: vStoredString,
+        extra: vExtra,
+      }),
+    ),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
@@ -99,6 +114,7 @@ export const update = businessMutation({
       )
     }
     const next = { ...job, ...patch }
+    refuseOverNewer(args.opened, job, next)
     patch.searchText = await jobSearchText(ctx, next)
     await patchJob(ctx, job._id, patch)
     // A repeating job without appointments takes its date from the due date.
@@ -157,12 +173,18 @@ export const cancel = businessMutation({
 })
 
 export const setLines = businessMutation({
-  args: { jobId: v.id('jobs'), lines: v.array(vJobLine) },
+  args: {
+    jobId: v.id('jobs'),
+    lines: v.array(vJobLine),
+    /** The lines the editor opened with (D129). Older app versions don't send them. */
+    opened: v.optional(v.array(vJobLine)),
+  },
   returns: v.null(),
   handler: async (ctx, args) => {
     requireRole(ctx.member, 'manager')
     const job = await getOwned(ctx, 'jobs', args.jobId)
     const lines = await checkLines(ctx, args.lines)
+    refuseOverNewer(args.opened && { lines: args.opened }, job, { lines })
     await patchJob(ctx, job._id, { lines })
     await logActivity(ctx, {
       type: 'job.linesChanged',
@@ -228,6 +250,40 @@ export const removeWriteOff = businessMutation({
 })
 
 const LIST_LIMIT = 500
+const CANCELLED_READ = 4
+
+/**
+ * At most `limit` jobs of a stage group. When there are more, the ones left
+ * out are the least wanted: open work keeps what is undated and due soonest,
+ * closed work (Done, Cancelled) keeps the latest (D132).
+ */
+async function jobsIn(
+  ctx: QueryCtx,
+  businessId: Id<'businesses'>,
+  group: StageGroup,
+  limit: number,
+) {
+  if (isOpenGroup(group)) {
+    return await ctx.db
+      .query('jobs')
+      .withIndex('by_business_group_due', (q) =>
+        q.eq('businessId', businessId).eq('stageGroup', group),
+      )
+      .take(limit)
+  }
+  const closed = ctx.db
+    .query('jobs')
+    .withIndex('by_business_group_done', (q) =>
+      q.eq('businessId', businessId).eq('stageGroup', group),
+    )
+    .order('desc')
+  if (group === 'done') return await closed.take(limit)
+  // A Cancelled job has no `doneAt`, so the index gives the last added: the
+  // last cancelled are picked from more of them than fit.
+  return (await closed.take(limit * CANCELLED_READ))
+    .sort((a, b) => b.stageChangedAt - a.stageChangedAt)
+    .slice(0, limit)
+}
 
 /**
  * Jobs of one stage group (or of every group, without one: the table's "all"
@@ -260,12 +316,7 @@ export const list = businessQuery({
       selected.push(
         ...(worker
           ? await workerJobsIn(ctx, ctx.member, key, LIST_LIMIT)
-          : await ctx.db
-              .query('jobs')
-              .withIndex('by_business_group_due', (q) =>
-                q.eq('businessId', businessId).eq('stageGroup', key),
-              )
-              .take(LIST_LIMIT)),
+          : await jobsIn(ctx, businessId, key, LIST_LIMIT)),
       )
     }
     const lookups = newLookups()
@@ -323,24 +374,13 @@ export const board = businessQuery({
       if (isOpenGroup(group) || worker) {
         const jobs = worker
           ? await workerJobsIn(ctx, ctx.member, group, LIST_LIMIT)
-          : await ctx.db
-              .query('jobs')
-              .withIndex('by_business_group_due', (q) =>
-                q.eq('businessId', businessId).eq('stageGroup', group),
-              )
-              .take(LIST_LIMIT)
+          : await jobsIn(ctx, businessId, group, LIST_LIMIT)
         column = boardColumn(group, jobs)
       } else {
         // A long history outgrows one read, so closed work is one read of its
         // own index, newest first, and only the cards are read: the count is
         // the ledger's. What Done still owes comes from the owes index.
-        const latest = await ctx.db
-          .query('jobs')
-          .withIndex('by_business_group_done', (q) =>
-            q.eq('businessId', businessId).eq('stageGroup', group),
-          )
-          .order('desc')
-          .take(BOARD_CLOSED_LIMIT)
+        const latest = await jobsIn(ctx, businessId, group, BOARD_CLOSED_LIMIT)
         const owing =
           group === 'done'
             ? await ctx.db
@@ -459,7 +499,8 @@ export const get = businessQuery({
         .collect()
     ).filter((event) => seesEvent(ctx.member, event))
     return {
-      job,
+      // A Worker sees the price, never what the work cost (D89).
+      job: worker ? { ...job, costCents: 0 } : job,
       client: client && {
         _id: client._id,
         name: client.name,

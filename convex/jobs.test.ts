@@ -5,6 +5,8 @@ import { insertJob } from './lib/ledger'
 import type { JobFields } from './lib/ledger'
 import type { Doc } from './_generated/dataModel'
 import {
+  addMember,
+  assignJob,
   expectCachesFresh,
   getDoc,
   lastActivity,
@@ -483,5 +485,89 @@ describe('jobs board', () => {
     await expect(
       stranger.query(api.jobs.board, { businessId }),
     ).rejects.toThrow()
+  })
+})
+
+describe('a long list keeps its newest jobs (D132)', () => {
+  /** 510 old jobs of a group, all due long ago, and then one with no date. */
+  async function longHistory(group: 'done' | 'cancelled', assigned = false) {
+    const base = await withClient()
+    const { t, owner, businessId, clientId, stage } = base
+    const assignee = assigned ? await addMember(t, base, 'worker') : undefined
+    const add = async (title: string, dueDate?: string) => {
+      const jobId = await owner.mutation(api.jobs.create, {
+        businessId,
+        clientId,
+        title,
+        dueDate,
+      })
+      await owner.mutation(api.jobs.changeStage, {
+        businessId,
+        jobId,
+        stageId: stage(group),
+      })
+      if (assignee) await assignJob(t, jobId, [assignee.membershipId])
+      return jobId
+    }
+    const oldId = await add('Стар', '2020-01-01')
+    await t.run(async (ctx) => {
+      const old = (await ctx.db.get('jobs', oldId))!
+      for (let index = 0; index < 510; index++) {
+        await insertJob(ctx, {
+          ...jobFields(old),
+          ...(old.doneAt ? { doneAt: old.doneAt - 1 } : {}),
+        })
+      }
+    })
+    await add('Най-нов с дата', '2030-01-01')
+    await add('Най-нов')
+    return { ...base, worker: assignee?.member }
+  }
+
+  it.each(['done', 'cancelled'] as const)(
+    'in %s, for the owner',
+    async (group) => {
+      const { owner, businessId } = await longHistory(group)
+      const { jobs, counts } = await owner.query(api.jobs.list, {
+        businessId,
+        group,
+      })
+      expect(jobs).toHaveLength(500)
+      expect(counts[group]).toBe(513)
+      expect(jobs.slice(0, 2).map((job) => job.title)).toEqual([
+        'Най-нов',
+        'Най-нов с дата',
+      ])
+    },
+  )
+
+  it('in Cancelled, also an old job that was cancelled just now', async () => {
+    const { t, owner, businessId } = await longHistory('cancelled')
+    await t.run(async (ctx) => {
+      const oldest = (await ctx.db.query('jobs').first())!
+      await ctx.db.patch('jobs', oldest._id, {
+        title: 'Отказан току-що',
+        stageChangedAt: oldest.stageChangedAt + 60_000,
+      })
+    })
+    const { jobs } = await owner.query(api.jobs.list, {
+      businessId,
+      group: 'cancelled',
+    })
+    expect(jobs).toHaveLength(500)
+    expect(jobs.at(-1)?.title).toBe('Отказан току-що')
+  })
+
+  it('in Done, for a Worker', async () => {
+    const { worker, businessId } = await longHistory('done', true)
+    const { jobs } = await worker!.query(api.jobs.list, {
+      businessId,
+      group: 'done',
+    })
+    expect(jobs).toHaveLength(500)
+    expect(jobs.slice(0, 2).map((job) => job.title)).toEqual([
+      'Най-нов',
+      'Най-нов с дата',
+    ])
   })
 })

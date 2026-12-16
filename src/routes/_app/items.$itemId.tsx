@@ -31,11 +31,11 @@ import { ToggleGroup, ToggleGroupItem } from '#/components/ui/toggle-group'
 import { DetailSheet, useDetailSheet } from '#/components/detail-sheet'
 import { usePageTitle } from '#/hooks/use-page-title'
 import { useToday } from '#/hooks/use-today'
+import { useClientSearch } from '#/hooks/use-client-search'
 import { useViewer } from '#/hooks/use-viewer'
 import { formatDay } from '#/i18n/dates'
 import { m } from '#/paraglide/messages.js'
 import { dateInSofia } from '../../../shared/dates'
-import { asCandidate, searchClients } from '../../../shared/search'
 import { lastDoneAt } from '../../../shared/stages'
 import type { MorePart } from '../../../shared/more-summary'
 
@@ -272,13 +272,11 @@ function MovePicker({
   const [toId, setToId] = useState<Id<'clients'> | null>(null)
   // The client the question is about: picking another one drops it.
   const [askingFor, setAskingFor] = useState<Id<'clients'> | null>(null)
+  const { hits, searching } = useClientSearch(clients, query, 25)
   if (!clients) return <ListSkeleton />
-  const candidates = clients
+  const shown = (query.trim() ? hits : clients)
     .filter((client) => !client.isNoClient && client._id !== from?._id)
-    .map(asCandidate)
-  const shown = query.trim()
-    ? searchClients(candidates, query, 20)
-    : candidates.slice(0, 20)
+    .slice(0, 20)
   // Only a client in view can be moved to: what is chosen is what is seen.
   const chosen = shown.find((client) => client._id === toId)
   return (
@@ -294,6 +292,11 @@ function MovePicker({
           onChange={(event) => setQuery(event.target.value)}
         />
       </InputGroup>
+      {query.trim() !== '' && shown.length === 0 && (
+        <p role="status" className="text-sm text-muted-foreground">
+          {searching ? m.clients_searching() : m.clients_no_match()}
+        </p>
+      )}
       <ToggleGroup
         aria-label={m.item_move_title()}
         value={toId ? [toId] : []}

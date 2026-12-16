@@ -1,5 +1,6 @@
 import type { Doc, Id } from '../_generated/dataModel'
 import type { QueryCtx } from '../_generated/server'
+import type { PaginationOptions, PaginationResult } from 'convex/server'
 
 /** Every table that holds a business's data, with the index that starts with `businessId`. */
 export const BUSINESS_TABLES = {
@@ -65,6 +66,9 @@ export function queryByBusiness<T extends BusinessTable | DerivedTable>(
     ) => {
       collect: () => Promise<Array<Doc<T>>>
       take: (n: number) => Promise<Array<Doc<T>>>
+      paginate: (
+        options: PaginationOptions,
+      ) => Promise<PaginationResult<Doc<T>>>
     }
   }
   return query.withIndex(ALL_TABLES[table], (q) =>

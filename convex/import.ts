@@ -1,14 +1,17 @@
 import { v } from 'convex/values'
-import { IMPORT_BATCH } from '../shared/import'
+import { foldName, IMPORT_BATCH } from '../shared/import'
 import type { Doc } from './_generated/dataModel'
 import type { QueryCtx } from './_generated/server'
 import { createClient, normalizePhones } from './lib/clientWrite'
 import { businessMutation, businessQuery, requireRole } from './lib/auth'
+import { findClients } from './lib/clientSearch'
 import { fail } from './lib/errors'
 import { spend } from './lib/rateLimit'
 import { vExtra } from './validators'
 
 const MAX_LOOKUP = 500
+/** Clients looked through for another spelling of one name. */
+const SPELLINGS = 20
 
 async function anyPhoneExists(
   ctx: QueryCtx & { business: Doc<'businesses'> },
@@ -78,6 +81,36 @@ async function phoneExists(
     .first()
   return row !== null
 }
+
+/**
+ * Which of these names (at most 500) a client already has, in any spelling the
+ * import takes for the same (`foldName`), merged clients left out: for a
+ * business with more clients than the list loads (D133).
+ */
+export const existingNames = businessQuery({
+  args: { names: v.array(v.string()) },
+  returns: v.array(v.string()),
+  handler: async (ctx, args) => {
+    requireRole(ctx.member, 'manager')
+    if (args.names.length > MAX_LOOKUP) fail('invalid', { field: 'names' })
+    const found: string[] = []
+    for (const name of new Set(args.names)) {
+      const spelled = await ctx.db
+        .query('clients')
+        .withIndex('by_business_name', (q) =>
+          q.eq('businessId', ctx.business._id).eq('name', name),
+        )
+        .take(SPELLINGS)
+      const alike = spelled.some((client) => client.mergedIntoId === undefined)
+        ? spelled
+        : await findClients(ctx, ctx.business._id, name, SPELLINGS, SPELLINGS)
+      const folded = foldName(name)
+      if (alike.some((client) => foldName(client.name) === folded))
+        found.push(name)
+    }
+    return found
+  },
+})
 
 /** Which of these numbers (E.164, at most 500) already belong to a client. */
 export const duplicatesByPhone = businessQuery({

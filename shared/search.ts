@@ -244,6 +244,12 @@ export function digitsOf(text: string): string {
   return text.replace(/\D/g, '')
 }
 
+/**
+ * Most clients a screen loads to filter in the browser. A business with more
+ * also asks the server for what is typed (`clients.search`, D133).
+ */
+export const CLIENT_LIST_MAX = 2000
+
 export type ClientCandidate = { id: string; name: string; phones: string[] }
 
 /** A row of the clients list (its first phone only) as search reads it. */

@@ -17,6 +17,7 @@ import {
 } from '#/components/ui/sheet'
 import { Spinner } from '#/components/ui/spinner'
 import { compressImage } from '#/lib/compress-image'
+import { useUnsaved } from '#/hooks/use-unsaved'
 import { runChange } from '#/lib/change'
 import { errorCode, errorMessage } from '#/lib/errors'
 import { m } from '#/paraglide/messages.js'
@@ -48,6 +49,7 @@ export function FileGallery({
   const save = useMutation(api.files.save)
   const remove = useMutation(api.files.remove)
   const [uploading, setUploading] = useState(0)
+  useUnsaved(uploading > 0)
   const [openId, setOpenId] = useState<Id<'files'> | null>(null)
   const [confirming, setConfirming] = useState(false)
   const [removing, setRemoving] = useState(false)

@@ -30,6 +30,7 @@ import {
   FieldLabel,
 } from '#/components/ui/field'
 import { Input } from '#/components/ui/input'
+import { useUnsaved } from '#/hooks/use-unsaved'
 import { formatDayWithDate } from '#/i18n/dates'
 import { METHOD_LABEL } from '#/i18n/money'
 import { m } from '#/paraglide/messages.js'
@@ -120,6 +121,16 @@ export function PaymentForm({
   const [label, setLabel] = useState('')
   const [tried, setTried] = useState(false)
   const [splitEdits, setSplitEdits] = useState<Record<string, string>>({})
+  // Anything past the ready-filled first question is the person's own.
+  const [openedWith] = useState(amount)
+  useUnsaved(
+    step !== 'amount' ||
+      amount !== openedWith ||
+      date !== today ||
+      method !== defaultMethod ||
+      label !== '' ||
+      Object.keys(splitEdits).length > 0,
+  )
 
   // Each new step's question takes the focus, so a screen reader reads it
   // and a second Enter or tap lands on nothing. The first step leaves the

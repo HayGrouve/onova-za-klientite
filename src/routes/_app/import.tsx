@@ -9,6 +9,7 @@ import { PreviewStep } from '#/components/import/preview-step'
 import { SourceStep } from '#/components/import/source-step'
 import { PageTitle } from '#/components/page'
 import { Spinner } from '#/components/ui/spinner'
+import { useUnsaved } from '#/hooks/use-unsaved'
 import { useViewer } from '#/hooks/use-viewer'
 import { lower } from '#/i18n/words'
 import { canPickContact } from '#/lib/contacts'
@@ -43,6 +44,8 @@ function ImportPage() {
     target: 'client',
   })
   const [step, setStep] = useState<Step>({ name: 'source' })
+  // A chosen file and its columns would have to be picked again.
+  useUnsaved(step.name !== 'source')
   const from = Route.useSearch({ select: (search) => search.from })
   // The result is kept outside this page, so it shows even if the page was
   // rebuilt while the import ran.

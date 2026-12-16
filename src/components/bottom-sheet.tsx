@@ -1,4 +1,5 @@
 import { cn } from 'cn'
+import { ReloadNotice } from '#/components/offline/reload-notice'
 import {
   Sheet,
   SheetContent,
@@ -31,6 +32,7 @@ export function BottomSheet({
         <SheetHeader className={cn(hideTitle && 'sr-only')}>
           <SheetTitle>{title}</SheetTitle>
         </SheetHeader>
+        <ReloadNotice />
         {children}
       </SheetContent>
     </Sheet>

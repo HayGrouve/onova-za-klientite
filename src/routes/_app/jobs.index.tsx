@@ -232,7 +232,10 @@ function JobsList({
     )
   const cappedNote = capped && (
     <p className="px-4 pt-2 pb-1 text-sm text-muted-foreground">
-      {m.jobs_list_capped(capped)}
+      {/* Closed work is cut at its oldest end, so say which ones show. */}
+      {group === 'done' || group === 'cancelled'
+        ? m.board_closed_shown({ count: capped.shown, total: capped.total })
+        : m.jobs_list_capped(capped)}
     </p>
   )
   const found = data && filterJobs(data.jobs, filter, today)

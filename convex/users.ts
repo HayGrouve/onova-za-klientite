@@ -4,6 +4,7 @@ import { mutation, query } from './_generated/server'
 import type { QueryCtx } from './_generated/server'
 import type { Doc, Id } from './_generated/dataModel'
 import {
+  deletedKey,
   findCurrentUser,
   findMembership,
   findUser,
@@ -26,7 +27,9 @@ function pictureOf(identity: UserIdentity) {
 
 /**
  * Called by the app after every sign-in. Creates the user on first sign-in,
- * with their own business, and keeps the profile in step with Clerk.
+ * with their own business, and keeps the profile in step with Clerk. A
+ * sign-in whose Акаунт was deleted on the hub is refused: its token still
+ * works for a while on a page left open, and would bring the person back (D134).
  */
 export const ensureCurrent = mutation({
   args: {},
@@ -51,6 +54,14 @@ export const ensureCurrent = mutation({
       }
       return existing._id
     }
+
+    const deleted = await ctx.db
+      .query('webhookEvents')
+      .withIndex('by_event', (q) =>
+        q.eq('eventId', deletedKey(identity.subject)),
+      )
+      .first()
+    if (deleted) fail('auth.deleted')
 
     const userId = await ctx.db.insert('users', {
       clerkUserId: identity.subject,

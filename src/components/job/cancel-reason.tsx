@@ -2,6 +2,7 @@ import { useId } from 'react'
 import { Field, FieldLabel } from '#/components/ui/field'
 import { Input } from '#/components/ui/input'
 import { ToggleGroup, ToggleGroupItem } from '#/components/ui/toggle-group'
+import { useUnsaved } from '#/hooks/use-unsaved'
 import { m } from '#/paraglide/messages.js'
 
 /** The usual reasons, one tap each; anything else is typed. */
@@ -25,6 +26,7 @@ export function CancelReasonField({
   onChange: (value: string) => void
 }) {
   const id = useId()
+  useUnsaved(value.trim() !== '')
   const reasons: string[] = QUICK.map((reason) => reason())
   return (
     <Field className="gap-2">

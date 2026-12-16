@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { api, internal } from './_generated/api'
 import { ANONYMOUS_CLIENT_NAME } from '../shared/clients'
+import { readExport } from '../src/lib/export-data'
 import { BUSINESS_TABLE_NAMES } from './lib/businessTables'
 import {
   OWNER,
@@ -105,6 +106,48 @@ describe('duplicates and merge', () => {
     await expectCachesFresh(t)
   })
 
+  it('a client holding more than a form adds can still be edited', async () => {
+    const t = setupConvex()
+    const { owner, businessId } = await setupBusiness(t)
+    const full = (name: string, from: number) =>
+      owner.mutation(api.clients.create, {
+        businessId,
+        name,
+        phones: [0, 1, 2, 3].map((n) => ({ number: `088812345${from + n}` })),
+        note: name.repeat(1000),
+      })
+    const into = await full('Иван', 0)
+    await owner.mutation(api.clientsAdmin.merge, {
+      businessId,
+      fromId: await full('Петър', 4),
+      intoId: into,
+    })
+    const merged = await getDoc(t, 'clients', into)
+    expect(merged.phones).toHaveLength(8)
+    expect(merged.note!.length).toBeGreaterThan(5000)
+
+    // The whole form comes back with one thing changed.
+    const phones = merged.phones.map((phone) => ({ number: phone.e164 }))
+    const edit = (patch: { phones?: typeof phones; note?: string }) =>
+      owner.mutation(api.clients.update, {
+        businessId,
+        clientId: into,
+        name: 'Иван Нов',
+        phones,
+        note: merged.note,
+        ...patch,
+      })
+    await edit({})
+    expect((await getDoc(t, 'clients', into)).name).toBe('Иван Нов')
+    // No more than it has, and once under the limit, the limit holds again.
+    await expect(
+      edit({ phones: [...phones, { number: '0888 999 999' }] }),
+    ).rejects.toThrow(/invalid/)
+    await expect(edit({ note: merged.note + '!' })).rejects.toThrow(/invalid/)
+    await edit({ phones: phones.slice(0, 2), note: 'Кратка' })
+    await expect(edit({ phones })).rejects.toThrow(/invalid/)
+  })
+
   it('"No client" is never merged', async () => {
     const { owner, businessId, noClientId, first } = await twoIvans()
     await expect(
@@ -151,6 +194,64 @@ describe('anonymize (Q11)', () => {
     expect(activity?.type).toBe('client.anonymized')
     expect(activity?.data).toEqual({})
     await expectCachesFresh(t)
+  })
+})
+
+describe("anonymize and the client's address on their jobs", () => {
+  const street = 'ул. Златовръх 12'
+
+  async function withAddress() {
+    const base = await twoIvans()
+    const { owner, businessId } = base
+    const clientId = await owner.mutation(api.clients.create, {
+      businessId,
+      name: 'Мария Колева',
+      address: street,
+    })
+    const jobId = await owner.mutation(api.jobs.create, {
+      businessId,
+      clientId,
+      title: 'Кухня',
+      notes: 'Втори етаж',
+    })
+    return { ...base, clientId, jobId }
+  }
+
+  it('goes from the job and from its search text; the job itself stays', async () => {
+    const { t, owner, businessId, clientId, jobId } = await withAddress()
+    expect((await getDoc(t, 'jobs', jobId)).address).toBe(street)
+    await owner.mutation(api.clientsAdmin.anonymize, { businessId, clientId })
+    const job = await getDoc(t, 'jobs', jobId)
+    expect(job.address).toBeUndefined()
+    expect(job).toMatchObject({ title: 'Кухня', notes: 'Втори етаж' })
+    const found = await owner.query(api.search.all, {
+      businessId,
+      query: 'Златовръх',
+    })
+    expect(JSON.stringify(found)).not.toContain(jobId)
+    await expectCachesFresh(t)
+  })
+
+  it('the one-time run does the same for clients anonymized before, and nobody else', async () => {
+    const { t, owner, businessId, clientId, jobId } = await withAddress()
+    const otherJobId = await owner.mutation(api.jobs.create, {
+      businessId,
+      clientId: (await owner.query(api.clients.list, { businessId })).find(
+        (client) => client.name === 'Иван Петров',
+      )!._id,
+      title: 'Маса',
+      address: 'бул. Витоша 1',
+    })
+    // As an anonymized client looked before: the job still has the address.
+    await t.run((ctx) => ctx.db.patch('clients', clientId, { anonymizedAt: 1 }))
+    const run = () =>
+      t.mutation(internal.clientsAdmin.clearAnonymizedAddresses, {})
+    expect(await run()).toBe(1)
+    const job = await getDoc(t, 'jobs', jobId)
+    expect(job.address).toBeUndefined()
+    expect(job.searchText).not.toContain('zlatovr')
+    expect((await getDoc(t, 'jobs', otherJobId)).address).toBe('бул. Витоша 1')
+    expect(await run()).toBe(0)
   })
 })
 
@@ -270,6 +371,51 @@ describe('export', () => {
       expect(exported.tables[table]).toHaveLength(counts[table])
     }
     expect(exported.tables.jobs.length).toBeGreaterThan(0)
+
+    // Page by page it is the same export.
+    const paged = await readExport((at) =>
+      owner.query(api.dataExport.page, { businessId, at }),
+    )
+    expect(paged.business).toEqual(exported.business)
+    expect(paged.tables).toEqual(exported.tables)
+  })
+
+  it('goes through a table of any size, file links included', async () => {
+    const { t, owner, businessId, jobId } = await twoIvans()
+    const storageId = await storeBlob(t, 1, 'application/pdf')
+    await t.run(async (ctx) => {
+      const member = (await ctx.db.query('memberships').first())!
+      for (let index = 0; index < 620; index++) {
+        await ctx.db.insert('files', {
+          businessId,
+          jobId,
+          storageId,
+          kind: 'file',
+          name: `${index}.pdf`,
+          mimeType: 'application/pdf',
+          size: 1,
+          visibleToClient: false,
+          uploadedBy: member._id,
+        })
+      }
+    })
+    let asked = 0
+    const { tables } = await readExport((at) => {
+      asked++
+      return owner.query(api.dataExport.page, { businessId, at })
+    })
+    expect(new Set(tables.files.map((file) => file.name)).size).toBe(620)
+    expect(tables.files.every((file) => typeof file.url === 'string')).toBe(
+      true,
+    )
+    // One page a table, and two more for the files.
+    expect(asked).toBe(BUSINESS_TABLE_NAMES.length + 2)
+    await expect(
+      owner.query(api.dataExport.page, {
+        businessId,
+        at: { table: 'users', cursor: null },
+      }),
+    ).rejects.toThrow(/invalid/)
   })
 })
 

@@ -16,6 +16,7 @@ import { Field, FieldGroup, FieldLabel } from '#/components/ui/field'
 import { Input } from '#/components/ui/input'
 import { BottomSheet } from '#/components/bottom-sheet'
 import { Spinner } from '#/components/ui/spinner'
+import { useUnsaved } from '#/hooks/use-unsaved'
 import { useViewer } from '#/hooks/use-viewer'
 import { lower } from '#/i18n/words'
 import { runChange } from '#/lib/change'
@@ -264,6 +265,10 @@ function ServiceForm({
   const { busy, run } = useSubmit(onDone)
   const [name, setName] = useState(service?.name ?? '')
   const [price, setPrice] = useState(moneyInputText(service?.priceCents))
+  useUnsaved(
+    name !== (service?.name ?? '') ||
+      price !== moneyInputText(service?.priceCents),
+  )
   const priceCents = parseMoney(price)
   const valid = name.trim() && priceCents !== null && priceCents >= 0
 

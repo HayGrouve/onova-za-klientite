@@ -4,6 +4,7 @@ import { useRef, useState } from 'react'
 import { api } from '../../../convex/_generated/api'
 import type { Id } from '../../../convex/_generated/dataModel'
 import { useSubmit } from '#/components/money/use-submit'
+import { ReloadNotice } from '#/components/offline/reload-notice'
 import { FieldTypePicker } from '#/components/settings/field-type-picker'
 import { Button } from '#/components/ui/button'
 import {
@@ -22,6 +23,7 @@ import {
 } from '#/components/ui/sheet'
 import { Spinner } from '#/components/ui/spinner'
 import { Switch } from '#/components/ui/switch'
+import { useUnsaved } from '#/hooks/use-unsaved'
 import { m } from '#/paraglide/messages.js'
 import type { FieldType } from '../../../shared/fields'
 
@@ -53,6 +55,7 @@ export function AddFieldSheet({
             {m.fields_settings_add_for({ name: targetName })}
           </SheetDescription>
         </SheetHeader>
+        <ReloadNotice />
         <div className="px-4 pb-6">
           <AddFieldForm
             businessId={businessId}
@@ -82,6 +85,9 @@ function AddFieldForm({
   const nextKey = useRef(1)
   const [options, setOptions] = useState([{ key: 0, value: '' }])
   const [showInList, setShowInList] = useState(false)
+  useUnsaved(
+    name.trim() !== '' || options.some((option) => option.value.trim() !== ''),
+  )
 
   return (
     <form

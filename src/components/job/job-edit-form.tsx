@@ -7,6 +7,10 @@ import { activeValues } from '#/components/client-form'
 import { ExtraFieldsEditor } from '#/components/extra-fields'
 import type { ExtraValues } from '#/components/extra-fields'
 import { FormFooter } from '#/components/form-footer'
+import {
+  NewerVersionNotice,
+  useNewerVersion,
+} from '#/components/newer-version-notice'
 import { AddFieldLink } from '#/components/settings/add-field-link'
 import { Button } from '#/components/ui/button'
 import {
@@ -24,9 +28,28 @@ import {
 } from '#/components/ui/input-group'
 import { Spinner } from '#/components/ui/spinner'
 import { Textarea } from '#/components/ui/textarea'
-import { runChange } from '#/lib/change'
 import { m } from '#/paraglide/messages.js'
 import { moneyInputText, parseMoney } from '../../../shared/money'
+import { changedKeys, takeNewer } from '../../../shared/newer-version'
+
+/** The job's own values as the form shows them, without the extra fields. */
+function formValues(job: Doc<'jobs'>) {
+  return {
+    title: job.title,
+    price: moneyInputText(job.typedPriceCents),
+    dueDate: job.dueDate ?? '',
+    address: job.address ?? '',
+    notes: job.notes ?? '',
+  }
+}
+
+const LABEL: Record<string, () => string> = {
+  title: m.job_title,
+  price: m.job_price,
+  dueDate: m.job_due,
+  address: m.job_address,
+  notes: m.job_notes,
+}
 
 /** Title, due date, address, notes, typed price and extra fields of a job. */
 export function JobEditForm({
@@ -44,12 +67,16 @@ export function JobEditForm({
   onDirtyChange?: (dirty: boolean) => void
 }) {
   const update = useMutation(api.jobs.update)
-  const [title, setTitle] = useState(job.title)
-  const [dueDate, setDueDate] = useState(job.dueDate ?? '')
-  const [address, setAddress] = useState(job.address ?? '')
-  const [notes, setNotes] = useState(job.notes ?? '')
-  const [price, setPrice] = useState(moneyInputText(job.typedPriceCents))
-  const [extra, setExtra] = useState<ExtraValues>(job.extra)
+  // The job as the form was filled from it: `job` itself follows the server.
+  const [opened, setOpened] = useState(job)
+  const before = formValues(opened)
+  const [title, setTitle] = useState(before.title)
+  const [dueDate, setDueDate] = useState(before.dueDate)
+  const [address, setAddress] = useState(before.address)
+  const [notes, setNotes] = useState(before.notes)
+  const [price, setPrice] = useState(before.price)
+  const [extra, setExtra] = useState<ExtraValues>(opened.extra)
+  const newer = useNewerVersion()
   const [saving, setSaving] = useState(false)
   const [tried, setTried] = useState(false)
   const titleInput = useRef<HTMLInputElement>(null)
@@ -59,13 +86,31 @@ export function JobEditForm({
   // A typed price that is not an amount is an error, not a cleared price.
   const priceInvalid =
     !hasLines && price.trim() !== '' && parseMoney(price) === null
+  const typed = { title, price, dueDate, address, notes }
   const dirty =
-    title !== job.title ||
-    dueDate !== (job.dueDate ?? '') ||
-    address !== (job.address ?? '') ||
-    notes !== (job.notes ?? '') ||
-    price !== moneyInputText(job.typedPriceCents) ||
-    JSON.stringify(extra) !== JSON.stringify(job.extra)
+    changedKeys(before, typed).length > 0 ||
+    changedKeys(opened.extra, extra).length > 0
+  // What the form edits and someone changed since it was opened (D129).
+  const now = formValues(job)
+  const changedElsewhere = [
+    ...changedKeys(before, now)
+      .filter((key) => key !== 'price' || !hasLines)
+      .map((key) => LABEL[key]()),
+    ...changedKeys(opened.extra, job.extra).flatMap(
+      (key) => fields.find((field) => field._id === key)?.name ?? [],
+    ),
+  ]
+  const loadNewer = () => {
+    const next = takeNewer(before, typed, now)
+    setTitle(next.title)
+    setPrice(next.price)
+    setDueDate(next.dueDate)
+    setAddress(next.address)
+    setNotes(next.notes)
+    setExtra(takeNewer<ExtraValues>(opened.extra, extra, job.extra))
+    setOpened(job)
+    newer.settle()
+  }
   useEffect(() => {
     onDirtyChange?.(dirty)
   }, [dirty, onDirtyChange])
@@ -87,7 +132,7 @@ export function JobEditForm({
       return
     }
     setSaving(true)
-    const saved = await runChange(async () => {
+    const saved = await newer.run(async () => {
       await update({
         businessId,
         jobId: job._id,
@@ -99,6 +144,16 @@ export function JobEditForm({
           ? {}
           : { typedPriceCents: price.trim() ? parseMoney(price) : null }),
         extra: activeValues(fields, extra),
+        opened: {
+          title: opened.title,
+          ...(hasLines
+            ? {}
+            : { typedPriceCents: opened.typedPriceCents ?? null }),
+          dueDate: opened.dueDate ?? null,
+          address: opened.address ?? null,
+          notes: opened.notes ?? null,
+          extra: opened.extra,
+        },
       })
       toast.success(m.saved())
       onDone()
@@ -194,6 +249,9 @@ export function JobEditForm({
           />
         </Field>
       </FieldGroup>
+      {!saving && (newer.refused || changedElsewhere.length > 0) && (
+        <NewerVersionNotice fields={changedElsewhere} onLoad={loadNewer} />
+      )}
       <FormFooter>
         <Button type="submit" size="xl" className="flex-1" disabled={saving}>
           {saving && <Spinner data-icon="inline-start" />}

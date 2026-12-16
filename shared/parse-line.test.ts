@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { exampleLine, parseDate, parseLine } from './parse-line'
+import { clientTexts, exampleLine, parseDate, parseLine } from './parse-line'
 import type { ParseContext } from './parse-line'
+import { searchClients } from './search'
 
 // Wednesday 7 October 2026.
 const TODAY = '2026-10-07'
@@ -689,5 +690,35 @@ describe('exampleLine', () => {
       expect(parsed.depositCents!, line).toBeGreaterThan(0)
       expect(parsed.depositCents!, line).toBeLessThan(priceCents)
     }
+  })
+})
+
+describe('clientTexts: what to look up for a business with more clients than fit (D133)', () => {
+  it.each([
+    'Иван Петров, гардероб, 950, капаро 300, до 20.10',
+    'ivan petrov, шкаф',
+    'мария, ремонт',
+    'Мария Георгиева боядисване утре',
+    'Хотел Морско око ремонт на врати 300',
+    '0888 123 456, профилактика',
+    'Иван 0888123456 маса 250',
+    'Друг Човек, 0887654321, шкаф',
+    'Иван',
+  ])('finds the same client as the whole list: "%s"', (line) => {
+    const { clients, ...rest } = ctx
+    const found = new Map(
+      clientTexts(line, rest)
+        .flatMap((text) => searchClients(clients, text))
+        .map((client) => [client.id, client]),
+    )
+    const parsed = parseLine(line, { ...rest, clients: [...found.values()] })
+    expect(parsed).toEqual(parseLine(line, ctx))
+  })
+
+  it('asks for nothing when the line names nobody', () => {
+    const { clients, ...rest } = ctx
+    expect(clientTexts('', rest)).toEqual([])
+    expect(clientTexts('Без клиент, шкаф', rest)).toEqual([])
+    expect(clientTexts('утре, 300', rest)).toEqual([])
   })
 })

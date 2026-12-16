@@ -19,11 +19,14 @@ import {
   willImport,
 } from '../../../shared/import'
 import type { ImportRow } from '../../../shared/import'
+import { CLIENT_LIST_MAX } from '../../../shared/search'
 
 // The first rows, then every row that repeats or has no name, up to a cap.
 const PREVIEW_FIRST = 5
 const PREVIEW_MAX = 14
 const LOOKUP_BATCH = 500
+/** A name is searched for, spelling by spelling, so fewer go at once. */
+const NAME_BATCH = 100
 
 type Phase =
   { name: 'ready' } | { name: 'running'; done: number; total: number }
@@ -45,9 +48,12 @@ export function PreviewStep({
   const { business } = useViewer()
   const convex = useConvex()
   const clients = useQuery(api.clients.list, { businessId: business._id })
+  const listCut = clients && clients.length >= CLIENT_LIST_MAX
   const addField = useMutation(api.fields.add)
   const importClients = useMutation(api.import.clients)
   const [existingPhones, setExistingPhones] = useState<Set<string> | null>(null)
+  // The names the list of clients doesn't hold, when there are too many (D133).
+  const [moreNames, setMoreNames] = useState<string[]>([])
   const [skipDuplicates, setSkipDuplicates] = useState(true)
   const [phase, setPhase] = useState<Phase>({ name: 'ready' })
   const plural = business.words.client.plural
@@ -66,8 +72,28 @@ export function PreviewStep({
           found.add(phone)
         }
       }
-      if (!cancelled) setExistingPhones(found)
+      const named: string[] = []
+      if (listCut) {
+        // Only a row with no phone is matched by its name (`rowStatuses`).
+        const names = [
+          ...new Set(
+            rows.flatMap((row) => (row.phones.length ? [] : [row.name])),
+          ),
+        ]
+        for (let i = 0; i < names.length; i += NAME_BATCH) {
+          named.push(
+            ...(await convex.query(api.import.existingNames, {
+              businessId: business._id,
+              names: names.slice(i, i + NAME_BATCH),
+            })),
+          )
+        }
+      }
+      if (cancelled) return
+      setMoreNames(named)
+      setExistingPhones(found)
     }
+    if (listCut === undefined) return
     lookup().catch((error: unknown) => {
       if (cancelled) return
       toastError(errorMessage(error))
@@ -76,17 +102,21 @@ export function PreviewStep({
     return () => {
       cancelled = true
     }
-  }, [rows, convex, business._id])
+  }, [rows, convex, business._id, listCut])
 
   const statuses = useMemo(
     () =>
       existingPhones && clients
         ? rowStatuses(rows, {
             phones: existingPhones,
-            names: new Set(clients.map((client) => foldName(client.name))),
+            names: new Set(
+              [...clients.map((client) => client.name), ...moreNames].map(
+                foldName,
+              ),
+            ),
           })
         : null,
-    [rows, existingPhones, clients],
+    [rows, existingPhones, clients, moreNames],
   )
 
   const shown = rows

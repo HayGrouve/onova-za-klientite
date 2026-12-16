@@ -13,6 +13,7 @@ import { OfflineStartPage } from '#/components/start-page'
 import { ServiceWorkerRegister } from '#/components/service-worker-register'
 import { Toaster } from '#/components/ui/sonner'
 import { TOAST_MOBILE_OFFSET, TOAST_OFFSET } from '#/lib/toast-layout'
+import { removeStartText } from '#/lib/start-text'
 import { applyTimingFlag } from '#/lib/timing'
 import { THEME_SCRIPT, useTheme } from '#/lib/theme'
 import { IconContext } from '@phosphor-icons/react'
@@ -100,6 +101,7 @@ function RootLayout() {
       return
     }
     setMode('offline')
+    removeStartText()
     void loadLastSnapshot().then(setSaved)
     const reload = () => window.location.reload()
     window.addEventListener('online', reload)
@@ -125,6 +127,7 @@ function RootLayout() {
 }
 
 function RootError({ error }: ErrorComponentProps) {
+  useEffect(removeStartText, [])
   return <ErrorView error={error} />
 }
 
