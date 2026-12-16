@@ -7,7 +7,7 @@ const DAY = 24 * HOUR
 
 /**
  * Limits on the few calls a signed-in person could use to fill storage or the
- * database (D12). Each is keyed in the call: by member, user or business.
+ * database (D12). Each is keyed in the call: by user or business.
  */
 const limits = new RateLimiter(components.rateLimiter, {
   /** Upload URLs: a steady 60 an hour, 20 at once for a batch of photos. */

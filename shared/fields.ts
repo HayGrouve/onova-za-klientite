@@ -1,6 +1,9 @@
 import { isValidDate } from './dates'
 
-/** The eight extra field types. Nothing else. */
+/**
+ * The extra field types. `photo` is no longer offered (D137): it is here for
+ * the fields that were made with it.
+ */
 export const FIELD_TYPES = [
   'text',
   'longText',

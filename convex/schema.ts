@@ -108,6 +108,22 @@ export default defineSchema({
       filterFields: ['businessId'],
     }),
 
+  // How many clients a business has (D139), kept by convex/lib/accountLimits.ts.
+  // `clients` is missing until a business from before the counts is counted.
+  clientCounts: defineTable({
+    businessId: v.id('businesses'),
+    clients: v.optional(v.number()),
+    /** A recount under way: the clients created up to `after` are in it. */
+    recount: v.optional(
+      v.object({
+        runId: v.string(),
+        startedAt: v.number(),
+        after: v.number(),
+        clients: v.number(),
+      }),
+    ),
+  }).index('by_business', ['businessId']),
+
   clientPhones: defineTable({
     businessId: v.id('businesses'),
     clientId: v.id('clients'),

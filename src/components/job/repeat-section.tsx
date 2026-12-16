@@ -10,6 +10,7 @@ import { useSubmit } from '#/components/money/use-submit'
 import { REPEAT_LABEL } from '#/components/setup/steps'
 import { Button, buttonVariants } from '#/components/ui/button'
 import { Panel, PanelBody } from '#/components/panel'
+import { useRoom } from '#/hooks/use-room'
 import { useToday } from '#/hooks/use-today'
 import { useViewer } from '#/hooks/use-viewer'
 import { formatLongDay } from '#/i18n/dates'
@@ -54,7 +55,11 @@ export function RepeatSection({
   const active = job.repeat && job.repeat.stoppedAt === undefined
   const dated = { appointments, dueDate: job.dueDate }
   // The run is nightly, so a job whose date has passed gets its next one then.
-  const nextRun = addDays(useToday(), 1)
+  const today = useToday()
+  const nextRun = addDays(today, 1)
+  // A next job that is due and not there may be waiting for room (D139).
+  const due = job.nextRepeatOn !== undefined && job.nextRepeatOn <= today
+  const room = useRoom(due)
 
   return (
     <Panel title={m.repeat_title()} icon={RepeatIcon}>
@@ -67,6 +72,7 @@ export function RepeatSection({
             <NextLine
               nextJobId={job.repeat.nextJobId}
               date={nextJobDate(dated, job.repeat, nextRun)}
+              waits={due && room?.left.jobs === 0}
             />
           </div>
           <div className="w-full">
@@ -153,9 +159,12 @@ export function RepeatSection({
 function NextLine({
   nextJobId,
   date,
+  waits,
 }: {
   nextJobId?: Doc<'jobs'>['_id']
   date: string | null
+  /** The account is full, so the date it would get isn't known. */
+  waits: boolean
 }) {
   if (nextJobId) {
     return (
@@ -173,9 +182,11 @@ function NextLine({
   }
   return (
     <span className="text-sm text-muted-foreground">
-      {date
-        ? m.repeat_next_date({ date: formatLongDay(date) })
-        : m.repeat_needs_date()}
+      {waits
+        ? m.repeat_next_waits()
+        : date
+          ? m.repeat_next_date({ date: formatLongDay(date) })
+          : m.repeat_needs_date()}
     </span>
   )
 }

@@ -26,13 +26,15 @@ export const BUSINESS_TABLES = {
 
 /**
  * Tables derived from the ones above (the job counts, a recount of them, the
- * Worker assignments and a recount of credit, D105, D106, ADR 0013). They go with the business when it is deleted, but
+ * Worker assignments, the client count and a recount of credit, D105, D106,
+ * D139, ADR 0013). They go with the business when it is deleted, but
  * the data export leaves them out: they hold nothing the records don't.
  */
 export const DERIVED_TABLES = {
   jobCounts: 'by_business_member',
   jobAssignments: 'by_business',
   jobCountRebuilds: 'by_business',
+  clientCounts: 'by_business',
   creditChecks: 'by_business',
 } as const
 

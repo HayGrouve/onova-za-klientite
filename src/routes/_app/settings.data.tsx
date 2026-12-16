@@ -11,13 +11,15 @@ import { toast } from 'sonner'
 import { toastError } from '#/lib/toast-error'
 import { api } from '../../../convex/_generated/api'
 import { LegalLinks } from '#/components/legal-links'
-import { ListCard } from '#/components/list-section'
+import { ListCard, ListSection } from '#/components/list-section'
 import { SettingsPage } from '#/components/settings/settings-page'
 import { Button } from '#/components/ui/button'
 import { Field, FieldLabel } from '#/components/ui/field'
 import { Input } from '#/components/ui/input'
 import { Spinner } from '#/components/ui/spinner'
+import { useRoom } from '#/hooks/use-room'
 import { useViewer } from '#/hooks/use-viewer'
+import { formatCount, formatSize } from '#/i18n/amounts'
 import { canPickContact } from '#/lib/contacts'
 import { runChange } from '#/lib/change'
 import { akauntUrl } from '#/lib/env'
@@ -32,6 +34,7 @@ import {
 } from '#/lib/push'
 import { m } from '#/paraglide/messages.js'
 import { todayInSofia } from '../../../shared/dates'
+import { ACCOUNT_LIMITS } from '../../../shared/limits'
 
 export const Route = createFileRoute('/_app/settings/data')({
   component: DataSettings,
@@ -72,8 +75,44 @@ function DataSettings() {
         </li>
         {owner && <ExportRow />}
       </ListCard>
+      {owner && <Usage />}
       <DeleteMyData />
     </SettingsPage>
+  )
+}
+
+/** What the account holds of what it can (D139), over all the Owner's businesses. */
+function Usage() {
+  const { words } = useViewer().business
+  const used = useRoom()?.used
+  if (!used) return null
+  const row = (label: string, value: string, max: string) => (
+    <li className="flex min-h-12 items-center justify-between gap-3 px-4 py-2">
+      <span>{label}</span>
+      <span className="text-muted-foreground tabular-nums">
+        {m.limit_usage_row({ used: value, max })}
+      </span>
+    </li>
+  )
+  const counted = (label: string, what: 'clients' | 'jobs') =>
+    row(label, formatCount(used[what]), formatCount(ACCOUNT_LIMITS[what]))
+  return (
+    <ListSection
+      title={m.limit_usage_title()}
+      footer={
+        <p className="px-4 text-sm text-pretty text-muted-foreground">
+          {m.limit_usage_help()}
+        </p>
+      }
+    >
+      {counted(words.client.plural, 'clients')}
+      {counted(words.job.plural, 'jobs')}
+      {row(
+        m.limit_usage_files(),
+        formatSize(used.storageBytes),
+        formatSize(ACCOUNT_LIMITS.storageBytes),
+      )}
+    </ListSection>
   )
 }
 

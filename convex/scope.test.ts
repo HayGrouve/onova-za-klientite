@@ -51,6 +51,7 @@ const WORKER_READS: Record<string, string> = {
   'jobs:board': 'their jobs, no totals',
   'jobs:get': 'their jobs, without costs or credit',
   'jobs:list': 'their jobs',
+  'limits:room': 'forbidden',
   'money:headline': 'forbidden',
   'money:summary': 'forbidden',
   'newJob:context': 'forbidden',
