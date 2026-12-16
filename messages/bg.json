@@ -503,6 +503,8 @@
   "refund_from_job": "Връща се от платеното за {title}: до {amount}",
   "refund_from_credit": "Връща се от предплатеното: до {amount}",
   "refund_source": "От какво",
+  "refund_source_missing": "Избери от какво се връща",
+  "refund_source_none": "Няма какво да се върне: нищо не е платено.",
   "refund_source_job": "{title}: платено {amount}",
   "refund_source_credit": "Предплатено: {amount}",
   "refund_over_job": "Не можеш да върнеш повече от платеното за {title}: най-много {amount}.",

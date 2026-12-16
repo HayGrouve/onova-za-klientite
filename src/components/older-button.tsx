@@ -1,32 +1,25 @@
-import type { UsePaginatedQueryReturnType } from 'convex/react'
 import { Button } from '#/components/ui/button'
 import { Spinner } from '#/components/ui/spinner'
 import { m } from '#/paraglide/messages.js'
 
-const PER_PRESS = 200
-
-/**
- * The button under a list that opened with its newest rows: the first press
- * asks for the pages (`onStart`), the next ones for more of them.
- */
+/** The button under a list that opened with its newest rows (`useOlder`). */
 export function OlderButton({
-  pages,
-  onStart,
+  older,
+  onPress,
 }: {
-  pages: Pick<UsePaginatedQueryReturnType<never>, 'status' | 'loadMore'> | null
-  onStart: () => void
+  older: { loading: boolean; done: boolean }
+  onPress: () => void
 }) {
-  if (pages?.status === 'Exhausted') return null
-  const loading =
-    pages?.status === 'LoadingFirstPage' || pages?.status === 'LoadingMore'
+  if (older.done) return null
   return (
     <Button
+      type="button"
       variant="ghost"
       className="h-11 rounded-none border-0 border-t border-border/70 text-primary"
-      disabled={loading}
-      onClick={() => (pages ? pages.loadMore(PER_PRESS) : onStart())}
+      disabled={older.loading}
+      onClick={onPress}
     >
-      {loading && <Spinner data-icon="inline-start" />}
+      {older.loading && <Spinner data-icon="inline-start" />}
       {m.list_show_older()}
     </Button>
   )
