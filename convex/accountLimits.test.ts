@@ -293,19 +293,14 @@ describe('files of one account', () => {
     await expect(save(1)).rejects.toThrow(/storage.full/)
   })
 
-  it('are refused before they are sent when they can not fit', async () => {
+  it('are refused before they are sent once nothing more fits', async () => {
     const { t, owner, businessId, otherId } = await twoBusinesses()
-    await setStorage(t, otherId, ACCOUNT_LIMITS.storageBytes - 1000)
-    const ask = (size?: number) =>
-      owner.mutation(api.files.generateUploadUrl, { businessId, size })
-    await expect(ask(1001)).rejects.toThrow(/storage.full/)
-    await ask(1000)
-    // An app from before this doesn't say how big the file is.
+    const ask = () =>
+      owner.mutation(api.files.generateUploadUrl, { businessId })
+    await setStorage(t, otherId, ACCOUNT_LIMITS.storageBytes - 1)
     await ask()
     await setStorage(t, otherId, ACCOUNT_LIMITS.storageBytes)
     await expect(ask()).rejects.toThrow(/storage.full/)
-    await expect(ask(0)).rejects.toThrow(/invalid/)
-    await expect(ask(Number.NaN)).rejects.toThrow(/invalid/)
   })
 
   it('past the limit, a logo no bigger than the old one still takes its place', async () => {

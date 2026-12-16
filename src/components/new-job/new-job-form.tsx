@@ -14,6 +14,7 @@ import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { api } from '../../../convex/_generated/api'
 import type { Id } from '../../../convex/_generated/dataModel'
+import { LimitNotice } from '#/components/limit-notice'
 import { ClientPicker } from '#/components/new-job/client-picker'
 import { Slot } from '#/components/new-job/slot'
 import { useFixer } from '#/components/new-job/use-fixer'
@@ -38,6 +39,7 @@ import { repeatLabel } from '#/components/job/repeat-section'
 import { ToggleGroup, ToggleGroupItem } from '#/components/ui/toggle-group'
 import { usePageGuard } from '#/hooks/use-discard-guard'
 import { usePageTitle } from '#/hooks/use-page-title'
+import { useRoom } from '#/hooks/use-room'
 import { useWide } from '#/hooks/use-wide'
 import type { ActiveBusiness } from '#/hooks/use-viewer'
 import { formatDay, formatTime } from '#/i18n/dates'
@@ -299,6 +301,7 @@ export function NewJobForm({
     return () => window.removeEventListener('keydown', onKey)
   })
 
+  const left = useRoom()?.left
   const wide = useWide()
   // Set when a save finds the title missing: its input gets focus.
   const [failure, setFailure] = useState<number>()
@@ -467,6 +470,11 @@ export function NewJobForm({
           </Button>
         </header>
 
+        {left?.jobs === 0 && (
+          <div className="pt-1 pb-4">
+            <LimitNotice what="jobs" />
+          </div>
+        )}
         <Field className="gap-2">
           <FieldLabel
             htmlFor="line"
@@ -947,6 +955,12 @@ export function NewJobForm({
             scrolls; at a desk it follows the slots. */}
         <div className="flex-1 lg:hidden" />
         <div className="sticky bottom-0 z-10 -mx-4 mt-4 flex flex-col gap-2 bg-canvas/95 px-4 pt-3 pb-[calc(1rem+env(safe-area-inset-bottom))] backdrop-blur-sm lg:static lg:mx-0 lg:mt-6 lg:bg-transparent lg:p-0 lg:backdrop-blur-none">
+          {left?.clients === 0 &&
+            left.jobs > 0 &&
+            (chosenClient.kind === 'new' ||
+              chosenClient.kind === 'contact') && (
+              <LimitNotice what="clients" />
+            )}
           {/* A job already picked into a Done stage is saved as done anyway. */}
           {draft.coversPrice && chosenStage?.group !== 'done' && (
             <Button

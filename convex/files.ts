@@ -61,18 +61,15 @@ async function resolveTarget(
 }
 
 /**
- * An address to upload one file to. An account with no room for it (D139) is
- * told here, before anything is sent. `size` is the browser's word, so `save`
- * checks again.
+ * An address to upload one file to. A full account (D139) is told here, before
+ * anything is sent; whether this file fits is for `save` to say.
  */
 export const generateUploadUrl = businessMutation({
-  // Optional: an app still open from before doesn't send it.
-  args: { size: v.optional(v.number()) },
+  args: {},
   returns: v.string(),
-  handler: async (ctx, { size = 1 }) => {
+  handler: async (ctx) => {
     requireRole(ctx.member, 'manager')
-    if (!(size > 0)) fail('invalid', { field: 'size' })
-    await requireRoom(ctx, ctx.business._id, 'storageBytes', size)
+    await requireRoom(ctx, ctx.business._id, 'storageBytes')
     await spend(ctx, 'uploadUrl', ctx.user._id)
     return await ctx.storage.generateUploadUrl()
   },

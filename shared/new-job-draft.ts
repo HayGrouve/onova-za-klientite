@@ -307,7 +307,7 @@ export function readDraft(line: string, fixes: DraftFixes, ctx: DraftContext) {
         client: {
           value,
           line,
-          namesakes: namesakes(value, ctx.clients).map((client) => client.id),
+          namesakes: namesakes(value, ctx.clients).map((one) => one.id),
         },
       }),
       title: (value: string): DraftFixes => ({
