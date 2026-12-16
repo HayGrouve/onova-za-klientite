@@ -4,6 +4,7 @@ import type { Doc, Id } from '../_generated/dataModel'
 import { lineTotalCents } from '../../shared/money'
 import { defaultStage } from '../../shared/stages'
 import { vExtra, vJobLine } from '../validators'
+import { requireRoom } from './accountLimits'
 import { logActivity } from './activity'
 import { getLiveClient, getOwned } from './auth'
 import type { BusinessMutationCtx } from './auth'
@@ -128,6 +129,7 @@ export async function checkLines(
 
 /** Creates a job with its items and caches, and logs it. Callers check roles. */
 export async function createJob(ctx: BusinessMutationCtx, args: CreateJobArgs) {
+  await requireRoom(ctx, ctx.business._id, 'jobs')
   const client = await getLiveClient(ctx, args.clientId)
   const stage = args.stageId
     ? await getOwned(ctx, 'stages', args.stageId)

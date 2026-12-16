@@ -7,6 +7,7 @@ import {
   repeatAnchorDay,
 } from '../../shared/repeat'
 import { defaultStage } from '../../shared/stages'
+import { hasRoom } from './accountLimits'
 import { logActivity } from './activity'
 import type { BusinessMutationCtx } from './auth'
 import { fail } from './errors'
@@ -161,6 +162,9 @@ export async function createNextInSeries(
     .collect()
   const stage = defaultStage(stages)
   if (!stage) return null
+  // The account is full (D139): the series keeps its place and goes on with the
+  // first run that finds room.
+  if (!(await hasRoom(ctx, business._id, 'jobs'))) return null
 
   const date = firstRepeatFrom(when.date, job.repeat, today)
   const now = Date.now()

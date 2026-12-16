@@ -1,7 +1,9 @@
 import { v } from 'convex/values'
 import { foldName, IMPORT_BATCH } from '../shared/import'
+import { roomLeft } from '../shared/limits'
 import type { Doc } from './_generated/dataModel'
 import type { QueryCtx } from './_generated/server'
+import { usedByAccount } from './lib/accountLimits'
 import { createClient, normalizePhones } from './lib/clientWrite'
 import { businessMutation, businessQuery, requireRole } from './lib/auth'
 import { findClients } from './lib/clientSearch'
@@ -37,7 +39,8 @@ const vImportRow = v.object({
  * Creates up to 100 clients from an import file or the phone's contacts, as
  * if added one by one. With `skipDuplicates`, a row whose phone is already a
  * client's (or was added earlier in this call) is skipped. The screen sends
- * a big file in several calls and adds the counts up.
+ * a big file in several calls and adds the counts up. A call with more new
+ * clients than the account can hold adds none of them (D139).
  */
 export const clients = businessMutation({
   args: { rows: v.array(vImportRow), skipDuplicates: v.boolean() },
@@ -46,6 +49,10 @@ export const clients = businessMutation({
     requireRole(ctx.member, 'manager')
     if (args.rows.length > IMPORT_BATCH) fail('invalid', { field: 'rows' })
     await spend(ctx, 'importBatch', ctx.business._id)
+    const room = roomLeft(
+      'clients',
+      await usedByAccount(ctx, ctx.business._id, 'clients'),
+    )
     let created = 0
     let skipped = 0
     for (const row of args.rows) {
@@ -54,15 +61,20 @@ export const clients = businessMutation({
         skipped++
         continue
       }
-      await createClient(ctx, {
-        name: row.name,
-        kind: row.kind,
-        phones: phones.map((phone) => ({ number: phone.e164 })),
-        email: row.email,
-        address: row.address,
-        note: row.note,
-        extra: row.extra,
-      })
+      if (created >= room) fail('limit.clients')
+      await createClient(
+        ctx,
+        {
+          name: row.name,
+          kind: row.kind,
+          phones: phones.map((phone) => ({ number: phone.e164 })),
+          email: row.email,
+          address: row.address,
+          note: row.note,
+          extra: row.extra,
+        },
+        { roomChecked: true },
+      )
       created++
     }
     return { created, skipped }
