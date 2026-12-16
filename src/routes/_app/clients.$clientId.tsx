@@ -17,7 +17,7 @@ import {
 import type { Icon } from '@phosphor-icons/react'
 import { cn } from 'cn'
 import { Link, createFileRoute } from '@tanstack/react-router'
-import { useQuery } from 'convex/react'
+import { usePaginatedQuery, useQuery } from 'convex/react'
 import { useState } from 'react'
 import { api } from '../../../convex/_generated/api'
 import type { Id } from '../../../convex/_generated/dataModel'
@@ -38,6 +38,7 @@ import { RefundForm } from '#/components/money/refund-form'
 import { ListNote } from '#/components/list-section'
 import { ListSkeleton } from '#/components/list-skeleton'
 import { MoreSection } from '#/components/more-section'
+import { OlderButton } from '#/components/older-button'
 import { DetailError } from '#/components/not-found'
 import { Panel, PanelBody, PanelList } from '#/components/panel'
 import { Tip } from '#/components/tip'
@@ -64,6 +65,16 @@ import type { MorePart } from '../../../shared/more-summary'
 
 // The payments list opens on the latest few; the rest are one tap away.
 const PAYMENTS_SHOWN = 5
+// More than `clients.get` opens with: the first older page starts at the newest.
+const OLDER_FIRST = 400
+
+/** The loaded pages, then whatever the page opened with that isn't in them. */
+function withOlder<T extends { _id: string }>(opened: T[], older: T[]): T[] {
+  const ids = new Set(older.map((row) => row._id))
+  return older.length < opened.length
+    ? opened
+    : [...older, ...opened.filter((row) => !ids.has(row._id))]
+}
 
 export const Route = createFileRoute('/_app/clients/$clientId')({
   staticData: { layout: 'wide' },
@@ -88,6 +99,22 @@ function ClientPage() {
   }>()
   const [openPayment, setOpenPayment] = useState<Id<'payments'> | null>(null)
   const [allPayments, setAllPayments] = useState(false)
+  // A long history opens with its newest part; the rest is asked for.
+  const [wantsOlder, setWantsOlder] = useState({ jobs: false, payments: false })
+  const olderArgs = (wanted: boolean) =>
+    wanted && data
+      ? { businessId: business._id, clientId: data.client._id }
+      : 'skip'
+  const olderJobs = usePaginatedQuery(
+    api.clients.olderJobs,
+    olderArgs(wantsOlder.jobs),
+    { initialNumItems: OLDER_FIRST },
+  )
+  const olderPayments = usePaginatedQuery(
+    api.clients.olderPayments,
+    olderArgs(wantsOlder.payments),
+    { initialNumItems: OLDER_FIRST },
+  )
   const { words } = business
 
   if (!data) return <ListSkeleton />
@@ -109,9 +136,13 @@ function ClientPage() {
       ? [{ name: m.client_history(), count: data.timeline.length }]
       : []),
   ]
+  const jobs = withOlder(data.jobs, olderJobs.results)
+  const payments = withOlder(data.payments, olderPayments.results).sort(
+    (a, b) => b.date.localeCompare(a.date) || b._creationTime - a._creationTime,
+  )
   const shownPayments = allPayments
-    ? data.payments
-    : data.payments.slice(0, PAYMENTS_SHOWN)
+    ? payments
+    : payments.slice(0, PAYMENTS_SHOWN)
 
   return (
     <div className="flex flex-col gap-4 pb-6">
@@ -284,7 +315,9 @@ function ClientPage() {
               <Panel
                 title={words.job.plural}
                 icon={ClipboardTextIcon}
-                count={data.jobs.length || undefined}
+                count={
+                  data.moreJobs ? undefined : data.jobs.length || undefined
+                }
                 action={
                   <Link
                     to="/new"
@@ -304,7 +337,7 @@ function ClientPage() {
                   {data.jobs.length === 0 ? (
                     <ListNote>{m.client_no_jobs()}</ListNote>
                   ) : (
-                    data.jobs.map((job) => (
+                    jobs.map((job) => (
                       <JobRow
                         key={job._id}
                         job={job}
@@ -314,6 +347,12 @@ function ClientPage() {
                     ))
                   )}
                 </PanelList>
+                {data.moreJobs && (
+                  <OlderButton
+                    pages={wantsOlder.jobs ? olderJobs : null}
+                    onStart={() => setWantsOlder({ ...wantsOlder, jobs: true })}
+                  />
+                )}
               </Panel>
             ),
           },
@@ -399,15 +438,25 @@ function ClientPage() {
                     })
                   )}
                 </PanelList>
+                {allPayments && data.morePayments && (
+                  <OlderButton
+                    pages={wantsOlder.payments ? olderPayments : null}
+                    onStart={() =>
+                      setWantsOlder({ ...wantsOlder, payments: true })
+                    }
+                  />
+                )}
                 {data.payments.length > PAYMENTS_SHOWN && (
                   <Button
                     variant="ghost"
-                    className="h-11 rounded-none border-t border-border/70 text-primary"
+                    className="h-11 rounded-none border-0 border-t border-border/70 text-primary"
                     onClick={() => setAllPayments(!allPayments)}
                   >
                     {allPayments
                       ? m.payments_show_fewer()
-                      : m.payments_show_all({ count: data.payments.length })}
+                      : data.morePayments
+                        ? m.payments_show_more()
+                        : m.payments_show_all({ count: data.payments.length })}
                   </Button>
                 )}
               </Panel>

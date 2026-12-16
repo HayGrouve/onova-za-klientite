@@ -35,6 +35,8 @@ const WORKER_READS: Record<string, string> = {
   'businesses:stageJobCounts': 'forbidden',
   'calendar:month': 'their jobs and appointments, no reminders (D125)',
   'clients:get': 'only through their jobs, without money',
+  'clients:olderJobs': 'forbidden',
+  'clients:olderPayments': 'forbidden',
   'clients:list': 'only the clients of their jobs, without money',
   'clients:search': 'forbidden',
   'clientsAdmin:findByPhones': 'forbidden',

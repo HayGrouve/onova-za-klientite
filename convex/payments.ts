@@ -32,7 +32,7 @@ import {
   spendCredit,
 } from './lib/ledger'
 import type { PaymentFields } from './lib/ledger'
-import { isWorker, seesJob } from './lib/scope'
+import { isWorker, latestJobsOfClient, seesJob } from './lib/scope'
 import { calendarDate, cents, optionalText } from './lib/validate'
 import { vPaymentMethod } from './validators'
 
@@ -62,11 +62,10 @@ function checkedPayment(fields: PaymentFields): PaymentFields {
 
 /** The client's jobs that still owe, oldest first. */
 async function openJobs(ctx: BusinessMutationCtx, clientId: Id<'clients'>) {
-  const jobs = await ctx.db
-    .query('jobs')
-    .withIndex('by_client', (q) => q.eq('clientId', clientId))
-    .collect()
-  return jobs.filter((job) => job.owes)
+  const { jobs } = await latestJobsOfClient(ctx, clientId, 500)
+  return jobs
+    .filter((job) => job.owes)
+    .sort((a, b) => a._creationTime - b._creationTime)
 }
 
 /**

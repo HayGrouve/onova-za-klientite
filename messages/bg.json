@@ -381,6 +381,8 @@
   "more_rest": "и още {count}",
   "money_more": "Още за парите",
   "payments_show_all": "Всички плащания: {count}",
+  "payments_show_more": "Още плащания",
+  "list_show_older": "Покажи по-стари",
   "payments_show_fewer": "Само последните",
   "job_client": "{client}",
   "job_when": "{appointments}",

@@ -247,6 +247,38 @@ export async function visibleJobsOfClient(
   return jobs.filter((job) => seesJob(ctx.member, job))
 }
 
+/**
+ * The newest `size` jobs of a client, with every older one that still owes;
+ * `more` when some are left out. For an Owner or Manager: a long history (the
+ * built-in No client has every walk-in) doesn't fit in one answer.
+ */
+export async function latestJobsOfClient(
+  ctx: ScopedCtx,
+  clientId: Id<'clients'>,
+  size: number,
+) {
+  const newest = await ctx.db
+    .query('jobs')
+    .withIndex('by_client', (q) => q.eq('clientId', clientId))
+    .order('desc')
+    .take(size + 1)
+  if (newest.length <= size) return { jobs: newest, more: false }
+  const jobs = newest.slice(0, size)
+  const shown = new Set(jobs.map((job) => job._id))
+  const owing = await ctx.db
+    .query('jobs')
+    .withIndex('by_business_owes', (q) =>
+      q.eq('businessId', ctx.business._id).eq('owes', true),
+    )
+    .collect()
+  jobs.push(
+    ...owing
+      .filter((job) => job.clientId === clientId && !shown.has(job._id))
+      .sort((a, b) => b._creationTime - a._creationTime),
+  )
+  return { jobs, more: true }
+}
+
 /** The member's own jobs an item is on. Every one for an Owner or Manager. */
 export async function visibleJobsOfItem(ctx: ScopedCtx, itemId: Id<'items'>) {
   const links = await ctx.db
