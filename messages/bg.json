@@ -220,6 +220,7 @@
   "new_done_fixing": "Готово",
   "new_search_placeholder": "Име или телефон…",
   "new_pick_contact": "Контакт от телефона",
+  "new_client_exists": "Още не е записано: „{name}“ вече е в списъка. Избери го или добави нещо към името, за да се различават.",
   "new_create_client": "Добави „{name}“",
   "new_similar": "{name}?",
   "no_client": "Без клиент",

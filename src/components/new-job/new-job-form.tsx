@@ -54,6 +54,7 @@ import {
   sameReading,
   saveArgs,
   startFixes,
+  unseenNamesake,
 } from '../../../shared/new-job-draft'
 import type {
   ClientChoice,
@@ -181,9 +182,6 @@ export function NewJobForm({
       start,
       depositsOnNewJob: business.depositsOnNewJob,
     })
-  // For a save waiting on a look-up: the fixes may have changed meanwhile.
-  const latestRead = useRef(read)
-  latestRead.current = read
   const draft = read(readText)
   const {
     parsed,
@@ -323,6 +321,11 @@ export function NewJobForm({
         repeat: repeat ? business.repeatDefault : undefined,
       })
     const shown = text === readText ? draft : read(text)
+    const addedByHand =
+      shown.clientByHand &&
+      (shown.client.kind === 'new' || shown.client.kind === 'contact')
+        ? shown.client
+        : undefined
     const args = argsOf(shown)
     if (!args) {
       // A missing title opens its input.
@@ -336,11 +339,20 @@ export function NewJobForm({
       // Whoever the line names may still be on the way from the server. What
       // was on the screen is what is saved: when the answer reads the line
       // differently, the person looks at it first. A client picked by hand
-      // needs no answer (D133).
+      // needs no answer, unless they are to be added: someone of that name may
+      // be there already (D133).
       if (more && !shown.clientByHand) {
         const known = await lookUp(textsOf(text))
-        if (!sameReading(shown, latestRead.current(text, known))) {
+        if (!sameReading(shown, read(text, known))) {
           toastError(m.new_client_changed())
+          return false
+        }
+      } else if (more && addedByHand) {
+        const known = await lookUp([addedByHand.name])
+        const there = unseenNamesake(shown, known.clients)
+        if (there) {
+          toastError(m.new_client_exists({ name: there.name }))
+          fixer.open('client')
           return false
         }
       }
@@ -474,6 +486,8 @@ export function NewJobForm({
             enterKeyHint="done"
             className="min-h-28 rounded-2xl px-4 py-3 text-lg leading-snug md:text-lg"
             value={text}
+            // What is on its way to the server is what is on the screen.
+            readOnly={saving}
             onChange={(event) => onText(event.target.value)}
             onKeyDown={(event) => {
               if (
@@ -504,7 +518,7 @@ export function NewJobForm({
           </div>
         </Field>
 
-        <section className="mt-4 flex flex-col gap-2">
+        <section className="mt-4 flex flex-col gap-2" inert={saving}>
           <h2 className="text-sm font-medium text-muted-foreground">
             {m.new_readback()}
           </h2>
@@ -548,7 +562,12 @@ export function NewJobForm({
                       : undefined
                   }
                   initialQuery={
-                    parsed.client?.kind === 'new' ? parsed.client.name : ''
+                    chosenClient.kind === 'new' ||
+                    chosenClient.kind === 'contact'
+                      ? chosenClient.name
+                      : parsed.client?.kind === 'new'
+                        ? parsed.client.name
+                        : ''
                   }
                   onPick={(choice) => {
                     setClient(choice)
