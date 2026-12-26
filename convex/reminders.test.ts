@@ -200,6 +200,69 @@ describe('reminders', () => {
     ).rejects.toThrow(/item.otherJob/)
   })
 
+  it.each(['rule', 'manual'] as const)(
+    'a job whose item moved to another client still gets its reminder (%s), without the item',
+    async (source) => {
+      const t = setupConvex()
+      const { owner, businessId } = await setupBusiness(t)
+      const [elena, petar] = await Promise.all(
+        ['Елена', 'Петър'].map((name) =>
+          owner.mutation(api.clients.create, { businessId, name }),
+        ),
+      )
+      const jobId = await owner.mutation(api.jobs.create, {
+        businessId,
+        clientId: elena,
+        title: 'Климатик',
+      })
+      const unit = await owner.mutation(api.items.create, {
+        businessId,
+        clientId: elena,
+        name: 'Daikin, хол',
+        jobId,
+      })
+      await owner.mutation(api.items.move, {
+        businessId,
+        itemId: unit,
+        toClientId: petar,
+      })
+      const about = { businessId, date: '2027-01-10', note: 'Профилактика' }
+      // The Job page and the rule send the job and its first item.
+      const reminderId = await owner.mutation(api.reminders.add, {
+        ...about,
+        jobId,
+        itemId: unit,
+        source,
+      })
+      const reminder = await getDoc(t, 'reminders', reminderId)
+      expect(reminder).toMatchObject({ clientId: elena, jobId, source })
+      expect(reminder.itemId).toBeUndefined()
+      expect((await lastActivity(t)).itemId).toBeUndefined()
+      // Without the job it was on, another client's item is still refused.
+      await expect(
+        owner.mutation(api.reminders.add, {
+          ...about,
+          clientId: elena,
+          itemId: unit,
+          source,
+        }),
+      ).rejects.toThrow(/item.otherClient/)
+      const otherJob = await owner.mutation(api.jobs.create, {
+        businessId,
+        clientId: elena,
+        title: 'Друго',
+      })
+      await expect(
+        owner.mutation(api.reminders.add, {
+          ...about,
+          jobId: otherJob,
+          itemId: unit,
+          source,
+        }),
+      ).rejects.toThrow(/item.otherClient/)
+    },
+  )
+
   it('a page lists no reminders while the Reminders module is off', async () => {
     const t = setupConvex()
     const { owner, businessId } = await setupBusiness(t)

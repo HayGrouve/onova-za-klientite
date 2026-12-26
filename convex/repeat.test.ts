@@ -1,7 +1,8 @@
 // @vitest-environment edge-runtime
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { api, internal } from './_generated/api'
-import { dateInSofia, sofiaTimeToUtc } from '../shared/dates'
+import type { Id } from './_generated/dataModel'
+import { clockInSofia, dateInSofia, sofiaTimeToUtc } from '../shared/dates'
 import { REPEAT_CHOICES, nextJobDate } from '../shared/repeat'
 import {
   OWNER,
@@ -35,6 +36,365 @@ async function weeklyJob() {
   })
   return { t, ...b, clientId, jobId }
 }
+
+describe('stopping a series that went on (D141)', () => {
+  /** A weekly series of three jobs: 7, 14 and 21 October. */
+  async function threeJobs() {
+    const s = await weeklyJob()
+    await s.t.mutation(internal.repeat.run, { today: '2026-10-07' })
+    await s.t.mutation(internal.repeat.run, { today: '2026-10-14' })
+    const secondId = (await getDoc(s.t, 'jobs', s.jobId)).repeat!.nextJobId!
+    const thirdId = (await getDoc(s.t, 'jobs', secondId)).repeat!.nextJobId!
+    const page = (jobId: Id<'jobs'>) =>
+      s.owner.query(api.jobs.get, { businessId: s.businessId, jobId })
+    const stop = (jobId: Id<'jobs'>) =>
+      s.owner.mutation(api.jobs.stopRepeat, {
+        businessId: s.businessId,
+        jobId,
+      })
+    const stops = async () =>
+      (await s.t.run((ctx) => ctx.db.query('activity').collect()))
+        .filter((event) => event.type === 'job.repeatStopped')
+        .map((event) => event.jobId)
+    const jobCount = async () =>
+      (await s.t.run((ctx) => ctx.db.query('jobs').collect())).length
+    return { ...s, secondId, thirdId, page, stop, stops, jobCount }
+  }
+
+  it.each(['jobId', 'secondId', 'thirdId'] as const)(
+    'from %s: no later job is made, and every job of it says so',
+    async (from) => {
+      const s = await threeJobs()
+      const { jobId, secondId, thirdId } = s
+      for (const id of [jobId, secondId]) {
+        expect((await s.page(id)).series).toEqual({
+          lastJobId: thirdId,
+          repeat: { every: 1, unit: 'week' },
+        })
+      }
+      await s.stop(s[from])
+      expect(
+        await s.t.mutation(internal.repeat.run, { today: '2026-12-31' }),
+      ).toBe(0)
+      expect(await s.jobCount()).toBe(3)
+      const last = await getDoc(s.t, 'jobs', thirdId)
+      expect(last.nextRepeatOn).toBeUndefined()
+      expect(last.repeat!.stoppedAt).toBeDefined()
+      for (const id of [jobId, secondId]) {
+        expect((await s.page(id)).series).toEqual({
+          lastJobId: thirdId,
+          repeat: null,
+        })
+      }
+      expect((await s.page(thirdId)).series).toBeNull()
+      // One line in the history, where the person pressed it.
+      expect(await s.stops()).toEqual([s[from]])
+    },
+  )
+
+  it('again, from any of its jobs, changes nothing', async () => {
+    const s = await threeJobs()
+    await s.stop(s.secondId)
+    const before = await s.t.run((ctx) => ctx.db.query('jobs').collect())
+    for (const id of [s.jobId, s.secondId, s.thirdId]) await s.stop(id)
+    expect(await s.t.run((ctx) => ctx.db.query('jobs').collect())).toEqual(
+      before,
+    )
+    expect(await s.stops()).toEqual([s.secondId])
+  })
+
+  it('ends a series the old "stop" left going on', async () => {
+    const s = await threeJobs()
+    // What stopping an older job used to write: that job alone.
+    await s.t.run(async (ctx) => {
+      const job = (await ctx.db.get('jobs', s.jobId))!
+      await ctx.db.patch('jobs', s.jobId, {
+        repeat: { ...job.repeat!, stoppedAt: 1 },
+      })
+    })
+    expect((await s.page(s.jobId)).series!.repeat).not.toBeNull()
+    await s.stop(s.jobId)
+    expect(
+      await s.t.mutation(internal.repeat.run, { today: '2026-12-31' }),
+    ).toBe(0)
+    expect(await s.jobCount()).toBe(3)
+    expect(await s.stops()).toEqual([s.jobId])
+  })
+
+  it('turned on again from an older job, it goes on after its last one', async () => {
+    const s = await threeJobs()
+    await s.stop(s.jobId)
+    await s.owner.mutation(api.jobs.setRepeat, {
+      businessId: s.businessId,
+      jobId: s.jobId,
+      every: 2,
+      unit: 'week',
+    })
+    expect((await s.page(s.jobId)).series!.repeat).toEqual({
+      every: 2,
+      unit: 'week',
+    })
+    expect((await getDoc(s.t, 'jobs', s.thirdId)).nextRepeatOn).toBe(
+      '2026-10-21',
+    )
+    expect(
+      await s.t.mutation(internal.repeat.run, { today: '2026-10-21' }),
+    ).toBe(1)
+    expect(await s.jobCount()).toBe(4)
+    const fourthId = (await getDoc(s.t, 'jobs', s.thirdId)).repeat!.nextJobId!
+    expect((await getDoc(s.t, 'jobs', fourthId)).nextRepeatOn).toBe(
+      '2026-11-04',
+    )
+  })
+
+  it('ends at a next job that is missing, another business’s, or already seen', async () => {
+    const s = await threeJobs()
+    const link = (jobId: Id<'jobs'>, nextJobId: Id<'jobs'>) =>
+      s.t.run(async (ctx) => {
+        const { repeat } = (await ctx.db.get('jobs', jobId))!
+        await ctx.db.patch('jobs', jobId, {
+          repeat: { every: 1, unit: 'week', ...repeat, nextJobId },
+        })
+      })
+    // A circle: 1 → 2 → 3 → 1.
+    await link(s.thirdId, s.jobId)
+    expect((await s.page(s.jobId)).series!.lastJobId).toBe(s.thirdId)
+    await s.stop(s.jobId)
+    // Another business's job is neither stopped nor named.
+    const other = await setupBusiness(s.t, STRANGER)
+    const theirs = await other.owner.mutation(api.jobs.create, {
+      businessId: other.businessId,
+      clientId: other.noClientId,
+      title: 'Чужда',
+      dueDate: '2026-10-07',
+    })
+    await other.owner.mutation(api.jobs.setRepeat, {
+      businessId: other.businessId,
+      jobId: theirs,
+      every: 1,
+      unit: 'week',
+    })
+    await link(s.secondId, theirs)
+    expect((await s.page(s.jobId)).series!.lastJobId).toBe(s.secondId)
+    await s.stop(s.jobId)
+    expect((await getDoc(s.t, 'jobs', theirs)).nextRepeatOn).toBe('2026-10-07')
+    // A job that is gone.
+    await s.t.run((ctx) => ctx.db.delete('jobs', theirs))
+    await s.stop(s.jobId)
+    expect((await s.page(s.jobId)).series!.lastJobId).toBe(s.secondId)
+  })
+
+  it('never says stopped when the end is too far to reach', async () => {
+    const s = await weeklyJob()
+    // 520 jobs is ten years of weekly visits.
+    await s.t.run(async (ctx) => {
+      const { _id, _creationTime, ...job } = (await ctx.db.get(
+        'jobs',
+        s.jobId,
+      ))!
+      let nextJobId: Id<'jobs'> | undefined
+      for (let i = 0; i < 520; i++) {
+        nextJobId = await ctx.db.insert('jobs', {
+          ...job,
+          nextRepeatOn: nextJobId ? undefined : '2036-10-01',
+          repeat: { every: 1, unit: 'week', nextJobId },
+        })
+      }
+      await ctx.db.patch('jobs', _id, {
+        repeat: { every: 1, unit: 'week', nextJobId },
+        nextRepeatOn: undefined,
+      })
+    })
+    const args = { businessId: s.businessId, jobId: s.jobId }
+    await expect(s.owner.mutation(api.jobs.stopRepeat, args)).rejects.toThrow(
+      /too long/,
+    )
+    // The page still opens, without the state it could not read.
+    expect((await s.owner.query(api.jobs.get, args)).series).toBeNull()
+    // From the job after it the end is in reach.
+    const next = (await getDoc(s.t, 'jobs', s.jobId)).repeat!.nextJobId!
+    await s.owner.mutation(api.jobs.stopRepeat, { ...args, jobId: next })
+    expect(
+      await s.t.mutation(internal.repeat.run, { today: '2036-10-01' }),
+    ).toBe(0)
+  })
+})
+
+describe('the length of a visit (D141)', () => {
+  type Clock = { hour: number; minute: number }
+  type Slot = { date: string; time?: Clock; endDate?: string; endTime?: Clock }
+  const at = (hour: number, minute = 0): Clock => ({ hour, minute })
+
+  /** The next visit of a job with this one, made on its day. */
+  async function nextVisit(slot: Slot, every: number, unit: 'week' | 'month') {
+    const t = setupConvex()
+    const { owner, businessId, noClientId } = await setupBusiness(t)
+    const jobId = await owner.mutation(api.jobs.create, {
+      businessId,
+      clientId: noClientId,
+      title: 'Монтаж',
+    })
+    await owner.mutation(api.appointments.add, { businessId, jobId, ...slot })
+    await owner.mutation(api.jobs.setRepeat, { businessId, jobId, every, unit })
+    await t.mutation(internal.repeat.run, { today: slot.date })
+    const nextId = (await getDoc(t, 'jobs', jobId)).repeat!.nextJobId!
+    const [visit] = await t.run((ctx) =>
+      ctx.db
+        .query('appointments')
+        .withIndex('by_job', (q) => q.eq('jobId', nextId))
+        .collect(),
+    )
+    const read = (ms: number) => {
+      const { hour, minute } = clockInSofia(ms)
+      return `${dateInSofia(ms)} ${hour}:${String(minute).padStart(2, '0')}`
+    }
+    return [read(visit.start), visit.end && read(visit.end)]
+  }
+
+  it.each<[string, Slot, number, 'week' | 'month', [string, string]]>([
+    [
+      'two whole days, into winter time',
+      { date: '2026-10-17', endDate: '2026-10-18' },
+      1,
+      'week',
+      ['2026-10-24 0:00', '2026-10-25 23:59'],
+    ],
+    [
+      'two whole days, out of the change itself',
+      { date: '2026-10-24', endDate: '2026-10-25' },
+      1,
+      'week',
+      ['2026-10-31 0:00', '2026-11-01 23:59'],
+    ],
+    [
+      'two whole days, into summer time',
+      { date: '2026-03-21', endDate: '2026-03-22' },
+      1,
+      'week',
+      ['2026-03-28 0:00', '2026-03-29 23:59'],
+    ],
+    [
+      'two whole days, out of the spring change',
+      { date: '2026-03-28', endDate: '2026-03-29' },
+      1,
+      'week',
+      ['2026-04-04 0:00', '2026-04-05 23:59'],
+    ],
+    [
+      'a timed visit over midnight, into winter time',
+      {
+        date: '2026-10-17',
+        time: at(22),
+        endDate: '2026-10-18',
+        endTime: at(6, 30),
+      },
+      1,
+      'week',
+      ['2026-10-24 22:00', '2026-10-25 6:30'],
+    ],
+    [
+      'a timed visit over midnight, into summer time',
+      {
+        date: '2026-03-21',
+        time: at(22),
+        endDate: '2026-03-22',
+        endTime: at(6, 30),
+      },
+      1,
+      'week',
+      ['2026-03-28 22:00', '2026-03-29 6:30'],
+    ],
+    [
+      'a timed visit on one day',
+      { date: '2026-10-21', time: at(8, 30), endTime: at(10) },
+      1,
+      'week',
+      ['2026-10-28 8:30', '2026-10-28 10:00'],
+    ],
+    [
+      'over the end of a month, into a short one',
+      { date: '2026-01-31', endDate: '2026-02-01' },
+      1,
+      'month',
+      ['2026-02-28 0:00', '2026-03-01 23:59'],
+    ],
+    [
+      'over midnight at the end of a month',
+      {
+        date: '2026-08-31',
+        time: at(20),
+        endDate: '2026-09-01',
+        endTime: at(2),
+      },
+      2,
+      'month',
+      ['2026-10-31 20:00', '2026-11-01 2:00'],
+    ],
+    [
+      'an end in the hour that spring skips never lands before the start',
+      { date: '2026-03-22', time: at(3, 30), endTime: at(4) },
+      1,
+      'week',
+      ['2026-03-29 4:30', '2026-03-29 5:00'],
+    ],
+  ])('%s', async (_name, slot, every, unit, expected) => {
+    expect(await nextVisit(slot, every, unit)).toEqual(expected)
+  })
+})
+
+describe('an item that moved to another client (D141)', () => {
+  it('stays with the job it was on and is not on the next one', async () => {
+    const { t, owner, businessId, clientId, jobId } = await weeklyJob()
+    const [kept, moved] = await Promise.all(
+      ['Офис', 'Склад'].map((name) =>
+        owner.mutation(api.items.create, { businessId, clientId, name, jobId }),
+      ),
+    )
+    const toClientId = await owner.mutation(api.clients.create, {
+      businessId,
+      name: 'Нов собственик',
+    })
+    await owner.mutation(api.items.move, {
+      businessId,
+      itemId: moved,
+      toClientId,
+    })
+    await t.mutation(internal.repeat.run, { today: '2026-10-07' })
+    const job = await getDoc(t, 'jobs', jobId)
+    expect(job.itemIds).toEqual([kept, moved])
+    const nextId = job.repeat!.nextJobId!
+    expect((await getDoc(t, 'jobs', nextId)).itemIds).toEqual([kept])
+    const links = await t.run((ctx) =>
+      ctx.db
+        .query('jobItems')
+        .withIndex('by_job', (q) => q.eq('jobId', nextId))
+        .collect(),
+    )
+    expect(links.map((link) => link.itemId)).toEqual([kept])
+  })
+
+  it('goes on with the items when the clients were merged', async () => {
+    const { t, owner, businessId, clientId, jobId } = await weeklyJob()
+    const itemId = await owner.mutation(api.items.create, {
+      businessId,
+      clientId,
+      name: 'Офис',
+      jobId,
+    })
+    const survivor = await owner.mutation(api.clients.create, {
+      businessId,
+      name: 'Склад Груп',
+    })
+    await owner.mutation(api.clientsAdmin.merge, {
+      businessId,
+      fromId: clientId,
+      intoId: survivor,
+    })
+    await t.mutation(internal.repeat.run, { today: '2026-10-07' })
+    const nextId = (await getDoc(t, 'jobs', jobId)).repeat!.nextJobId!
+    expect((await getDoc(t, 'jobs', nextId)).itemIds).toEqual([itemId])
+  })
+})
 
 describe('a run with a lot to do (D131)', () => {
   /** `count` weekly jobs of one new business, all due on `dueDate`. */

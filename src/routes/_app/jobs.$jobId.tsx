@@ -779,7 +779,11 @@ function JobPage() {
                     )}
                   </Panel>
                 )}
-                {<RepeatSection job={job} appointments={data.appointments} />}
+                <RepeatSection
+                  job={job}
+                  series={data.series}
+                  appointments={data.appointments}
+                />
                 {modules.reminders && client && !client.isNoClient && (
                   <RemindersPanel
                     reminders={data.reminders}
