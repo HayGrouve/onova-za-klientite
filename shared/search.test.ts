@@ -499,6 +499,14 @@ describe('a phone however it is typed', () => {
       ['60/80/200', '+359886080200'],
       ['0.60/2.00', '+359888060200'],
       ['1.200.50', '+359888120050'],
+      ['+150.50', '+359899150500'],
+      ['+150-50', '+359899150500'],
+      ['(+120.30)', '+359877120300'],
+      ['+20.10', '+359882010202'],
+      ['+20.10.2026', '+359820102026'],
+      ['+359.88', '+359888120050'],
+      ['+1 200.50', '+359888120050'],
+      ['00150.50', '+359899150500'],
     ] as const
     for (const [query, phone] of near) {
       const list = [{ id: 'x', name: 'Х', phones: [phone] }]
@@ -576,6 +584,21 @@ describe('"+" and an existing client’s phone', () => {
       kind: 'existing',
       id: 'petar',
     })
+  })
+
+  it('a price or a date after a plus picks nobody', () => {
+    const clients = [
+      { id: 'varban', name: 'Варбан', phones: ['+359899150500'] },
+      { id: 'meri', name: 'Мери', phones: ['+359882010202'] },
+    ]
+    const context = { today: '2026-10-07', clients, services: [] }
+    for (const line of ['+150.50, маса', '+20.10, доплащане']) {
+      const { client } = parseLine(line, {
+        ...context,
+        noClientName: 'Без клиент',
+      })
+      expect(client, line).toBeNull()
+    }
   })
 
   it('a whole name picks who it picked before', () => {

@@ -205,21 +205,27 @@ function readings(query: string): string[][] {
 
 // "05.10.2026", "05/10", "09.00-17.00": a date or hours, which can also start with a 0.
 const DATE_OR_HOURS = /^\d{1,2}[./-][0-5]?\d(?!\d)/
+/** Digits of a number with its country code: more than any date or amount has. */
+const MIN_INTERNATIONAL = 9
 const WHOLE_PHONE = /^(?:0\d{8,9}|359\d{8,9}|[89]\d{8})$/
 
 /**
  * The digits of a query typed as a phone, whole or not yet, however they are
  * grouped: "0888-123-456", "(0888) 12". 00 is read as +, and the 0 that
  * "+359 (0)888" keeps is dropped, so an international number comes out as its
- * stored digits start. Null for what may be a date, a size or a price.
+ * stored digits start. Null for what may be a date, a size or a price
+ * ("+150.50"), so a short start after + counts only with Bulgaria's code.
  */
 function phoneQuery(query: string): string | null {
   const typed = query.replace(/\s/g, '')
   const digits = digitsOf(typed)
   if (!/^\(?\+?[\d()./-]+$/.test(typed) || digits.length < MIN_PHONE_RUN)
     return null
-  if (/^\(?\+/.test(typed) || /^00[1-9]\d{4}/.test(digits))
-    return digits.replace(/^00/, '').replace(/^3590/, '359')
+  if (/^\(?(?:\+|00)/.test(typed)) {
+    const number = digits.replace(/^00/, '').replace(/^3590/, '359')
+    const started = /^359\d/.test(number) && !/\.\d{1,2}$/.test(typed)
+    return started || number.length >= MIN_INTERNATIONAL ? number : null
+  }
   const started = /^\(?0[2-9]/.test(typed) && !DATE_OR_HOURS.test(typed)
   return started || WHOLE_PHONE.test(digits) ? digits : null
 }
@@ -253,13 +259,15 @@ export function foldName(text: string): string {
     .join(' ')
 }
 
+const nameWordsOf = (name: string) => foldName(name).split(' ')
+
 /** Every folded query word starts a word of the folded name. */
 const startWords = (reading: string[], nameWords: string[]) =>
   reading.every((part) => nameWords.some((word) => word.startsWith(part)))
 
 /** Every query word starts a word of the name. "iv pet" finds "Иван Петров". */
 export function nameMatches(query: string, name: string): boolean {
-  const nameWords = foldName(name).split(' ')
+  const nameWords = nameWordsOf(name)
   return readings(query).some((reading) => startWords(reading, nameWords))
 }
 
@@ -310,12 +318,11 @@ export function asCandidate<
  * one first ("Peter" is Петър before Петерсон), then those it is the start of
  * as typed ("Вер" is Вера before Варбан). The rest keep their order.
  */
-function byReading<T extends ClientCandidate>(clients: T[], query: string) {
-  const both = readings(query)
+function byReading<T extends ClientCandidate>(clients: T[], both: string[][]) {
   if (both.length < 2) return clients
   const [half, whole] = both
   const rank = ({ name }: T) => {
-    const nameWords = foldName(name).split(' ')
+    const nameWords = nameWordsOf(name)
     if (startWords(whole, nameWords) && nameWords.includes(whole.at(-1)!))
       return 0
     return startWords(half, nameWords) ? 1 : 2
@@ -338,15 +345,19 @@ export function searchClients<T extends ClientCandidate>(
   const mostlyDigits =
     typed.length >= 3 && typed.length >= q.replace(/\s/g, '').length - 1
   const digits = phoneQuery(q) ?? (mostlyDigits ? typed : null)
-  const hits = clients.filter(
-    (client) =>
-      nameMatches(q, client.name) ||
+  // Folded once: a list can hold 2,000 clients.
+  const both = readings(q)
+  const hits = clients.filter((client) => {
+    const nameWords = nameWordsOf(client.name)
+    return (
+      both.some((reading) => startWords(reading, nameWords)) ||
       (digits !== null &&
         client.phones.some((phone) =>
           digitsOf(phone).includes(digits.replace(/^0/, '')),
-        )),
-  )
-  return byReading(hits, q).slice(0, limit)
+        ))
+    )
+  })
+  return byReading(hits, both).slice(0, limit)
 }
 
 /** Edits to turn one string into the other; swapping two neighbours counts as one. */
