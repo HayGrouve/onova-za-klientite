@@ -1,6 +1,13 @@
 import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
-import { arrangeToday, lateJobCount, lateJobs, todayQueue } from './today'
+import { sofiaTimeToUtc } from './dates'
+import {
+  arrangeToday,
+  isVisitOn,
+  lateJobCount,
+  lateJobs,
+  todayQueue,
+} from './today'
 import type { TodayAppointment, TodayJob } from './today'
 import type { StageGroup } from './stages'
 
@@ -199,6 +206,45 @@ describe('arrangeToday', () => {
   })
 })
 
+describe('isVisitOn', () => {
+  const at = (date: string, hour = 0, minute = 0) =>
+    sofiaTimeToUtc(date, hour, minute)
+  const days = ['2026-10-07', '2026-10-08', '2026-10-09', '2026-10-10']
+  const daysOf = (item: { start: number; end?: number }) =>
+    days.filter((date) => isVisitOn(item, date))
+
+  it('is only its start day without an end', () => {
+    expect(daysOf({ start: at('2026-10-08', 23, 59) })).toEqual(['2026-10-08'])
+    expect(daysOf({ start: at('2026-10-08') })).toEqual(['2026-10-08'])
+  })
+
+  it('is every day of a stretch, all-day or timed, and none after it', () => {
+    const end = at('2026-10-09', 23, 59)
+    const both = ['2026-10-08', '2026-10-09']
+    expect(daysOf({ start: at('2026-10-08'), end })).toEqual(both)
+    expect(daysOf({ start: at('2026-10-08', 14), end })).toEqual(both)
+  })
+
+  it('past midnight is on the next day too, up to midnight is not', () => {
+    const start = at('2026-10-08', 22)
+    expect(daysOf({ start, end: at('2026-10-09', 0, 30) })).toEqual([
+      '2026-10-08',
+      '2026-10-09',
+    ])
+    expect(daysOf({ start, end: at('2026-10-09') })).toEqual(['2026-10-08'])
+  })
+
+  it('counts Sofia days across the clock change', () => {
+    // 25 October 2026 has 25 hours.
+    const weekend = { start: at('2026-10-24'), end: at('2026-10-25', 23, 59) }
+    expect(
+      ['2026-10-23', '2026-10-24', '2026-10-25', '2026-10-26'].filter((date) =>
+        isVisitOn(weekend, date),
+      ),
+    ).toEqual(['2026-10-24', '2026-10-25'])
+  })
+})
+
 describe('lateJobCount', () => {
   const TODAY = '2026-10-08'
   const dated = (
@@ -377,6 +423,20 @@ describe('todayQueue', () => {
       kind: 'visit',
       visit: { allDay: true },
     })
+  })
+
+  it('a visit running since yesterday is current until its end', () => {
+    const lead = (end: number) =>
+      todayQueue(
+        {
+          ...lists,
+          appointments: [at(-20, { end: NOW + end * HOUR }), at(1)],
+        },
+        TODAY,
+        NOW,
+      ).first
+    expect(lead(3)).toMatchObject({ visit: { start: NOW - 20 * HOUR } })
+    expect(lead(-13)).toMatchObject({ visit: { start: NOW + HOUR } })
   })
 
   it('without a current visit, leads with what is late, then due soon, reminders and unpaid', () => {
