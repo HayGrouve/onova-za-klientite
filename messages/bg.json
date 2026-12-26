@@ -911,6 +911,7 @@
   "offline_connection_back": "Връзката е налична",
   "offline_reload": "Презареди",
   "offline_today": "Днес",
+  "offline_today_empty": "Тук ще виждаш записаното за деня и закъснелите срокове.",
   "offline_open": "Отворени",
   "offline_back": "Назад",
   "setup_heading": "Настройка",
