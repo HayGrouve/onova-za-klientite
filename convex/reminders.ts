@@ -28,7 +28,7 @@ export const add = businessMutation({
     requireRole(ctx.member, 'manager')
     if (!isValidDate(args.date)) fail('invalid', { field: 'date' })
     const job = args.jobId ? await getOwned(ctx, 'jobs', args.jobId) : null
-    const item = args.itemId ? await getOwned(ctx, 'items', args.itemId) : null
+    let item = args.itemId ? await getOwned(ctx, 'items', args.itemId) : null
     const clientId = args.clientId ?? job?.clientId ?? item?.clientId
     // An id from the client must be live; one taken from the job or item is
     // that record's own client, which stays even when anonymized.
@@ -42,6 +42,15 @@ export const add = businessMutation({
       fail('client.noClient')
     }
     if (job && clientId && job.clientId !== clientId) fail('job.otherClient')
+    // An item that was on the job and moved to another client since: the
+    // reminder is about the job, so it goes on without the item (D141).
+    if (
+      item &&
+      job?.itemIds.includes(item._id) &&
+      item.clientId !== job.clientId
+    ) {
+      item = null
+    }
     // An item's reminder stays with its own client, and with a job it is on.
     if (item && clientId && item.clientId !== clientId) fail('item.otherClient')
     if (item && job && !job.itemIds.includes(item._id)) fail('item.otherJob')
