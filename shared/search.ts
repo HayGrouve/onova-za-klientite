@@ -66,9 +66,10 @@ function words(text: string): string[] {
  * spellings are folded together and each word still makes one key. It is
  * lossy on purpose and never shown. It reads left to right, so a half-typed
  * word folds like the start of the whole one, except where the ending
- * decides (Peter → Petar).
+ * decides (Peter → Petar): `halfTyped` leaves the ending as it is, because
+ * "гардер" can go on to be "Гардероб" (D145). The stored keys never do.
  */
-function spelling(word: string): string {
+function spelling(word: string, halfTyped = false): string {
   return (
     word
       // Christo, Xristo, Khristo → Hristo
@@ -81,7 +82,7 @@ function spelling(word: string): string {
       .replace(/t[sz]/g, 'c')
       .replace(/w/g, 'v')
       // The vowel Cyrillic writes as ъ: Peter, Petur, Petyr → Petar
-      .replace(/[eyu]r$/, 'ar')
+      .replace(/[eyu]r$/, (ending) => (halfTyped ? ending : 'ar'))
       // Jivko → Zhivko, but Jordan, Julia and Jana start with Y
       .replace(/j(?=[ie])/g, 'zh')
       // Y, J and I are one sound: Nikolay, Stoian, Mariia, Iordan
@@ -187,20 +188,59 @@ export function buildSearchText(values: SearchValue[]): string {
 }
 
 /**
- * A search box query, folded like the stored keys. A query with digits also
- * gets a compact look-alike form, so "СА 1234 ВР" finds "CA1234BP" and a
- * phone typed in groups finds its digits. Search runs each variant and
- * merges the results.
+ * The folded words of a query, the last one read both ways it can be meant:
+ * as the start of a longer word and as a whole one. Only a last word ending
+ * in -er, -ur or -yr differs, so any other query has one reading.
+ */
+function readings(query: string): string[][] {
+  const typed = words(transliterate(query))
+  const last = typed.at(-1)
+  if (last === undefined) return []
+  const whole = typed.map((word) => spelling(word))
+  const half = spelling(last, true)
+  return half === whole.at(-1)
+    ? [whole]
+    : [[...whole.slice(0, -1), half], whole]
+}
+
+// "05.10.2026", "05/10", "09.00-17.00": a date or hours, which can also start with a 0.
+const DATE_OR_HOURS = /^\d{1,2}[./-][0-5]?\d(?!\d)/
+const WHOLE_PHONE = /^(?:0\d{8,9}|359\d{8,9}|[89]\d{8})$/
+
+/**
+ * The digits of a query typed as a phone, whole or not yet, however they are
+ * grouped: "0888-123-456", "(0888) 12". 00 is read as +, and the 0 that
+ * "+359 (0)888" keeps is dropped, so an international number comes out as its
+ * stored digits start. Null for what may be a date, a size or a price.
+ */
+function phoneQuery(query: string): string | null {
+  const typed = query.replace(/\s/g, '')
+  const digits = digitsOf(typed)
+  if (!/^\(?\+?[\d()./-]+$/.test(typed) || digits.length < MIN_PHONE_RUN)
+    return null
+  if (/^\(?\+/.test(typed) || /^00[1-9]\d{4}/.test(digits))
+    return digits.replace(/^00/, '').replace(/^3590/, '359')
+  const started = /^\(?0[2-9]/.test(typed) && !DATE_OR_HOURS.test(typed)
+  return started || WHOLE_PHONE.test(digits) ? digits : null
+}
+
+/**
+ * A search box query, folded like the stored keys. A last word that may be
+ * half typed gets both its readings. A query with digits also gets a compact
+ * look-alike form, so "СА 1234 ВР" finds "CA1234BP" and a phone typed in
+ * groups finds its digits, and a phone typed with 00 its international form.
+ * Search runs each variant and merges the results.
  */
 export function foldQuery(query: string): string[] {
-  const plain = words(transliterate(query))
-    .map((word) => spelling(word).slice(0, MAX_KEY))
-    .join(' ')
-  if (!/\d/.test(query)) return plain ? [plain] : []
-  const compact = plateFold(query)
-    .replace(/[^\p{L}\p{N}]+/gu, '')
-    .slice(0, MAX_KEY)
-  return [...new Set([plain, compact].filter(Boolean))]
+  const variants = readings(query).map((reading) =>
+    reading.map((word) => word.slice(0, MAX_KEY)).join(' '),
+  )
+  if (/\d/.test(query)) {
+    const compact = plateFold(query).replace(/[^\p{L}\p{N}]+/gu, '')
+    for (const joined of [compact, phoneQuery(query) ?? ''])
+      variants.push(joined.slice(0, MAX_KEY))
+  }
+  return [...new Set(variants.filter(Boolean))]
 }
 
 /**
@@ -208,17 +248,19 @@ export function foldQuery(query: string): string[] {
  * mix up made equal (x/h, w/v, c/ts, y/i, Maria/Mariya). Words only.
  */
 export function foldName(text: string): string {
-  return words(transliterate(text)).map(spelling).join(' ')
+  return words(transliterate(text))
+    .map((word) => spelling(word))
+    .join(' ')
 }
+
+/** Every folded query word starts a word of the folded name. */
+const startWords = (reading: string[], nameWords: string[]) =>
+  reading.every((part) => nameWords.some((word) => word.startsWith(part)))
 
 /** Every query word starts a word of the name. "iv pet" finds "Иван Петров". */
 export function nameMatches(query: string, name: string): boolean {
-  const q = foldName(query)
-  if (!q) return false
   const nameWords = foldName(name).split(' ')
-  return q
-    .split(' ')
-    .every((part) => nameWords.some((word) => word.startsWith(part)))
+  return readings(query).some((reading) => startWords(reading, nameWords))
 }
 
 /**
@@ -263,6 +305,27 @@ export function asCandidate<
   }
 }
 
+/**
+ * For a query with two readings: the clients with its last word as a whole
+ * one first ("Peter" is Петър before Петерсон), then those it is the start of
+ * as typed ("Вер" is Вера before Варбан). The rest keep their order.
+ */
+function byReading<T extends ClientCandidate>(clients: T[], query: string) {
+  const both = readings(query)
+  if (both.length < 2) return clients
+  const [half, whole] = both
+  const rank = ({ name }: T) => {
+    const nameWords = foldName(name).split(' ')
+    if (startWords(whole, nameWords) && nameWords.includes(whole.at(-1)!))
+      return 0
+    return startWords(half, nameWords) ? 1 : 2
+  }
+  return clients
+    .map((client) => ({ client, rank: rank(client) }))
+    .sort((a, b) => a.rank - b.rank)
+    .map(({ client }) => client)
+}
+
 /** Clients whose name matches, or whose phone holds the typed digits (3 or more). */
 export function searchClients<T extends ClientCandidate>(
   clients: T[],
@@ -271,19 +334,19 @@ export function searchClients<T extends ClientCandidate>(
 ): T[] {
   const q = query.trim()
   if (!q) return []
-  const digits = digitsOf(q)
-  const byPhone =
-    digits.length >= 3 && digits.length >= q.replace(/\s/g, '').length - 1
-  return clients
-    .filter(
-      (client) =>
-        nameMatches(q, client.name) ||
-        (byPhone &&
-          client.phones.some((phone) =>
-            digitsOf(phone).includes(digits.replace(/^0/, '')),
-          )),
-    )
-    .slice(0, limit)
+  const typed = digitsOf(q)
+  const mostlyDigits =
+    typed.length >= 3 && typed.length >= q.replace(/\s/g, '').length - 1
+  const digits = phoneQuery(q) ?? (mostlyDigits ? typed : null)
+  const hits = clients.filter(
+    (client) =>
+      nameMatches(q, client.name) ||
+      (digits !== null &&
+        client.phones.some((phone) =>
+          digitsOf(phone).includes(digits.replace(/^0/, '')),
+        )),
+  )
+  return byReading(hits, q).slice(0, limit)
 }
 
 /** Edits to turn one string into the other; swapping two neighbours counts as one. */

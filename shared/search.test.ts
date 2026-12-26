@@ -1,5 +1,6 @@
 import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
+import { parseLine } from './parse-line'
 import {
   asCandidate,
   buildSearchText,
@@ -12,6 +13,9 @@ import {
   transliterate,
 } from './search'
 import type { SearchValue } from './search'
+
+const LOCAL_KEYS = '0888123456 888123456 88123456 8123456 123456 23456 3456'
+const PHONE_KEYS = `359888123456 ${LOCAL_KEYS}`
 
 describe('transliterate', () => {
   it('folds Cyrillic to Latin', () => {
@@ -233,6 +237,99 @@ describe('name spellings (friction pass)', () => {
   })
 })
 
+describe('a half-typed last word', () => {
+  // Every start of a stored word that ends like Peter does, but goes on.
+  it.each([
+    ['Гардероб', 'гардер', 'garder'],
+    ['Мерцедес', 'мер', 'mer'],
+    ['Вера Колева', 'Вер', 'ver'],
+    ['Бургас', 'бур', 'bur'],
+    ['Курс по немски', 'кур', 'kur'],
+  ])('%s is found by %s and %s', (stored, ...queries) => {
+    for (const query of queries) {
+      expect(finds(stored, query), query).toBe(true)
+      expect(keysMatch(query, buildSearchText([stored])), query).toBe(true)
+      expect(nameMatches(query, stored), query).toBe(true)
+    }
+  })
+
+  it('reads the last word only: the ones before it are whole', () => {
+    expect(finds('Иван Вергиев', 'Иван Вер')).toBe(true)
+    expect(finds('Петър Вергиев', 'Peter Вер')).toBe(true)
+    expect(foldQuery('Peter Вер')).toEqual(['petar ver', 'petar var'])
+    expect(nameMatches('Вер Кол', 'Вера Колева')).toBe(false)
+  })
+
+  it('still finds the whole word by any spelling of its ending', () => {
+    for (const query of ['Peter', 'Petur', 'Petyr', 'Петър', 'Петер']) {
+      expect(finds('Петър Колев', query), query).toBe(true)
+      expect(nameMatches(query, 'Петър Колев'), query).toBe(true)
+    }
+    expect(finds('Инженер Колев', 'инженер')).toBe(true)
+    expect(finds('Инженер Колев', 'инженер колев')).toBe(true)
+  })
+
+  it('adds a search only for a last word it reads two ways', () => {
+    expect(foldQuery('гардер')).toEqual(['garder', 'gardar'])
+    for (const query of ['гардероб', 'Иван', 'Петър', 'Peter Колев', 'бура'])
+      expect(foldQuery(query), query).toHaveLength(1)
+  })
+
+  it('every start of a word finds it', () => {
+    // Letters whose Latin doesn't join up with the next one's.
+    const word = fc
+      .array(fc.constantFrom(...'абвгдежзклмнопресуфъ'.split('')), {
+        minLength: 2,
+        maxLength: 12,
+      })
+      .map((letters) => letters.join(''))
+    fc.assert(
+      fc.property(word, fc.nat(11), (stored, cut) => {
+        const start = stored.slice(0, cut + 1)
+        // As before: "Пете" doesn't find a stored Peter, whose key is "petar".
+        fc.pre(!/[еу]$/.test(start) || stored !== `${start}р`)
+        expect(finds(stored, start)).toBe(true)
+        expect(nameMatches(start, stored)).toBe(true)
+      }),
+      { numRuns: 1000 },
+    )
+  })
+
+  it('folds a name as a whole word: "Peter" and "Петър" are one', () => {
+    expect(foldName('Peter')).toBe('petar')
+    expect(foldName('Вер')).toBe('var')
+  })
+})
+
+describe('stored keys', () => {
+  // The rows on production were keyed with these: another key means a rebuild
+  // (`search:rebuildAll`), not a new expected value.
+  it.each([
+    ['Гардероб', 'garderob'],
+    ['Мерцедес', 'mercedes'],
+    ['Вера', 'vera'],
+    ['Вер', 'var'],
+    ['Бургас', 'burgas'],
+    ['Бур', 'bar'],
+    ['Peter', 'petar'],
+    ['Петър', 'petar'],
+    ['Petur Petyr', 'petar'],
+    ['Alexander', 'aleksandar'],
+    ['Инженер Шофьор', 'inzhenar shofior'],
+    ['Компютър', 'komputar'],
+    ['Христо Йорданов', 'hristo iordanov'],
+    ['Цветан Щерев', 'cvetan shterev'],
+    ['Юлия Жекова', 'ulia zhekova'],
+    ['ул. Шипка 3', 'ul shipka 3 ulshipka3 il ylshipka3'],
+    ['СА 1234 ВР', 'sa 1234 vr sa1234vr ca bp ca1234bp'],
+    ['Daikin FTXM35R', 'daikin ftksm35r daikinftxm35r'],
+    ['+359888123456', PHONE_KEYS],
+    ['+359 888 123 456', `359 888 123 456 359888123456 ${LOCAL_KEYS}`],
+  ])('%s is stored as %s', (value, keys) => {
+    expect(buildSearchText([value])).toBe(keys)
+  })
+})
+
 describe('phone keys (friction pass)', () => {
   const stored = '+359899314159'
 
@@ -340,6 +437,155 @@ describe('phone keys (friction pass)', () => {
   })
 })
 
+describe('a phone however it is typed', () => {
+  const clients = [
+    { id: 'ivan', name: 'Иван Петров', phones: ['+359888123456'] },
+    { id: 'maria', name: 'Мария Колева', phones: ['+359887201020'] },
+    { id: 'office', name: 'Сервиз', phones: ['+35929876543'] },
+    { id: 'uk', name: 'John Smith', phones: ['+447911123456'] },
+  ]
+  const ids = (query: string) => searchClients(clients, query).map((c) => c.id)
+  const inKeys = (query: string) =>
+    clients.filter((c) => findsIn(c.phones, query)).map((c) => c.id)
+
+  it.each([
+    '0888123456',
+    '0888 123 456',
+    '0888-123-456',
+    '(0888) 123 456',
+    '0888.123.456',
+    '0888/123-456',
+    '888-123-456',
+    '+359 888 123 456',
+    '+359-888-123-456',
+    '+359 (0) 888 123 456',
+    '(+359) 888 123 456',
+    '00359888123456',
+    '00 359 888 123 456',
+    '359888123456',
+    '359 888 123-456',
+  ])('%s finds its client in the lists and in search', (query) => {
+    expect(ids(query)).toEqual(['ivan'])
+    expect(inKeys(query)).toEqual(['ivan'])
+    expect(keysMatch(query, buildSearchText(['+359888123456']))).toBe(true)
+  })
+
+  it('finds a landline and a foreign number too', () => {
+    for (const query of ['02/987-65-43', '(02) 987 65 43', '02-98-76-543'])
+      expect(ids(query), query).toEqual(['office'])
+    for (const query of ['00447911123456', '+44 7911-123-456']) {
+      expect(ids(query), query).toEqual(['uk'])
+      expect(inKeys(query), query).toEqual(['uk'])
+    }
+  })
+
+  it('finds it while it is still being typed', () => {
+    for (const typed of ['0888-123-456', '(0888) 123 456', '00359888123456']) {
+      for (let end = 8; end <= typed.length; end++) {
+        expect(ids(typed.slice(0, end)), typed.slice(0, end)).toEqual(['ivan'])
+      }
+    }
+  })
+
+  it('a date, hours, a size or a price is not a phone', () => {
+    // Each one's digits are in some client's phone.
+    const near = [
+      ['20.10.2026', '+359882010202', '+359820102026'],
+      ['05.10.2026', '+359885102026'],
+      ['05/10/26', '+359888510268'],
+      ['05.10.', '+359888510268'],
+      ['09.00-17.00', '+359889001700'],
+      ['2026-10-05', '+359820261005'],
+      ['60/80/200', '+359886080200'],
+      ['0.60/2.00', '+359888060200'],
+      ['1.200.50', '+359888120050'],
+    ] as const
+    for (const [query, phone] of near) {
+      const list = [{ id: 'x', name: 'Х', phones: [phone] }]
+      expect(searchClients(list, query), query).toEqual([])
+    }
+  })
+
+  it('searches for short numbers, prices and dates exactly as before', () => {
+    expect(foldQuery('350')).toEqual(['350'])
+    expect(foldQuery('20.10.2026')).toEqual(['20 10 2026', '20102026'])
+    expect(foldQuery('1 200')).toEqual(['1 200', '1200'])
+    expect(foldQuery('0012')).toEqual(['0012'])
+    expect(ids('35')).toEqual([])
+  })
+
+  it('asks once more only for a number typed with 00', () => {
+    expect(foldQuery('0888-123-456')).toEqual(['0888 123 456', '0888123456'])
+    expect(foldQuery('+359888123456')).toEqual(['359888123456'])
+    expect(foldQuery('00359888123456')).toEqual([
+      '00359888123456',
+      '359888123456',
+    ])
+  })
+})
+
+describe('searchClients and an ending read two ways', () => {
+  const named = (...names: string[]) =>
+    names.map((name) => ({ id: name, name, phones: [] }))
+  const found = (list: string[], query: string, limit?: number) =>
+    searchClients(named(...list), query, limit).map((c) => c.name)
+
+  it('puts the whole word first, so "Peter" still means Петър', () => {
+    expect(found(['Петерсон', 'Петър Колев'], 'Peter')).toEqual([
+      'Петър Колев',
+      'Петерсон',
+    ])
+  })
+
+  it('then the words that go on as typed, before the rest', () => {
+    expect(found(['Варбан', 'Варвара', 'Вера'], 'Вер')).toEqual([
+      'Вера',
+      'Варбан',
+      'Варвара',
+    ])
+    expect(found(['Варбан', 'Варвара', 'Вера'], 'Вер', 1)).toEqual(['Вера'])
+  })
+
+  it('leaves every other order alone', () => {
+    expect(found(['Иванка', 'Иван'], 'Иван')).toEqual(['Иванка', 'Иван'])
+  })
+})
+
+describe('"+" and an existing client’s phone', () => {
+  const read = (line: string) =>
+    parseLine(line, {
+      today: '2026-10-07',
+      clients: [
+        { id: 'peterson', name: 'Петерсон', phones: [] },
+        { id: 'petar', name: 'Петър Колев', phones: ['+359888123456'] },
+      ],
+      services: [],
+      noClientName: 'Без клиент',
+    }).client
+
+  it.each([
+    '0888-123-456',
+    '(0888) 123 456',
+    '0888.123.456',
+    '0888/123-456',
+    '+359 888 123 456',
+    '00359888123456',
+    '359888123456',
+  ])('%s picks them, and never makes a second one', (phone) => {
+    expect(read(`${phone}, гардероб, 350`)).toEqual({
+      kind: 'existing',
+      id: 'petar',
+    })
+  })
+
+  it('a whole name picks who it picked before', () => {
+    expect(read('Peter, гардероб, 350')).toEqual({
+      kind: 'existing',
+      id: 'petar',
+    })
+  })
+})
+
 describe('plain values (addresses)', () => {
   const address = { plain: 'София, кв. Лозенец, ул. Златовръх 12' }
 
@@ -396,6 +642,12 @@ describe('similarClients', () => {
   it('finds nobody for a short name or a different one', () => {
     expect(similarClients(clients, 'Ана')).toEqual([])
     expect(similarClients(clients, 'Петър Колев')).toEqual([])
+  })
+
+  it('reads a name as a whole one, whatever its ending', () => {
+    const names = [{ id: 'x', name: 'Петерсон', phones: [] }]
+    expect(similarClients(names, 'Peter')).toEqual([])
+    expect(similarClients(clients, 'Иван Петер')).toEqual([])
   })
 
   it('lists the closest first, at most three', () => {
