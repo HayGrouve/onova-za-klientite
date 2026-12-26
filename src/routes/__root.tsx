@@ -151,6 +151,7 @@ function RootDocument({ children }: { children: React.ReactNode }) {
             top instead (toastError). */}
         <Toaster
           position="bottom-center"
+          containerAriaLabel={m.toast_region()}
           offset={TOAST_OFFSET}
           mobileOffset={TOAST_MOBILE_OFFSET}
           theme={theme}

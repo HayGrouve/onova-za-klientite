@@ -29,10 +29,9 @@ import { textParam } from '../../../shared/sort'
 
 export const Route = createFileRoute('/_app/search')({
   // The words live in the address, so Back from a result returns to them.
-  validateSearch: (search: Record<string, unknown>): { q?: string } => {
-    const q = textParam(search.q)
-    return q !== undefined ? { q } : {}
-  },
+  validateSearch: (search: Record<string, unknown>): { q?: string } => ({
+    q: textParam(search.q),
+  }),
   staticData: { layout: 'wide' },
   component: SearchPage,
 })

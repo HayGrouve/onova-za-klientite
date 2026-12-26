@@ -116,7 +116,7 @@ export function JobPagePreview({
                     'flex min-h-9 items-center gap-2 rounded-lg px-2.5 py-1.5 text-sm',
                     shown
                       ? 'bg-muted/60'
-                      : 'border border-dashed border-border text-muted-foreground/70',
+                      : 'border border-dashed border-border text-muted-foreground',
                   )}
                 >
                   <IconComponent aria-hidden className="size-4 shrink-0" />

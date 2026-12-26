@@ -33,6 +33,7 @@ export function SettingsPreview({
 }) {
   const [open, setOpen] = useState(() => readOpen())
   const body = useRef<HTMLDivElement>(null)
+  const content = useRef<HTMLDivElement>(null)
   const toggle = () => {
     try {
       localStorage.setItem(OPEN_KEY, String(!open))
@@ -48,6 +49,24 @@ export function SettingsPreview({
     const target = selector && body.current?.querySelector(selector)
     if (target instanceof HTMLElement) bringIntoView(target)
   }, [selector, scrollKey])
+
+  // Most previews hold nothing that takes focus, so the strip itself is a stop
+  // for the keyboard, but only while there is something to scroll to.
+  const [scrolls, setScrolls] = useState(false)
+  useEffect(() => {
+    const strip = body.current
+    if (!strip || !content.current) return
+    const measure = () =>
+      setScrolls(
+        getComputedStyle(strip).overflowY === 'auto' &&
+          strip.scrollHeight > strip.clientHeight,
+      )
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(strip)
+    observer.observe(content.current)
+    return () => observer.disconnect()
+  }, [])
 
   return (
     <aside aria-label={m.settings_preview_label()} className="flex flex-col">
@@ -67,15 +86,20 @@ export function SettingsPreview({
       <div
         ref={body}
         data-preview-body
+        {...(scrolls && {
+          tabIndex: 0,
+          role: 'group',
+          'aria-label': m.settings_preview_label(),
+        })}
         className={cn(
-          'rounded-2xl border bg-card p-4 shadow-sm shadow-zinc-900/5',
+          'rounded-2xl border bg-card p-4 shadow-sm shadow-zinc-900/5 outline-none focus-visible:ring-3 focus-visible:ring-ring/50',
           // The phone's strip stays short and scrolls inside, unless it fits.
           !fit &&
             'max-xl:max-h-[32dvh] max-xl:overflow-y-auto max-xl:overscroll-contain',
           !open && 'max-xl:hidden',
         )}
       >
-        {children}
+        <div ref={content}>{children}</div>
       </div>
     </aside>
   )

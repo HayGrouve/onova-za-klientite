@@ -54,12 +54,20 @@ export type ParseContext = {
   noClientName: string
 }
 
-// "1 200" uses a space for thousands, so only groups of three may follow one.
-const MONEY = String.raw`(\d{1,3}(?:\s\d{3})+(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?)\s*(?:€|евро|eur|лв\.?|лева)?`
+// "1 200", "1.200" and "1,200" group the thousands, so only groups of three may follow.
+const MONEY = String.raw`(\d{1,3}(?:\s\d{3})+(?:[.,]\d{1,2})?(?!\d)|[1-9]\d{0,2}(?:[.,]\d{3})+(?:[.,]\d{1,2})?(?!\d)|\d+(?:[.,]\d{1,2})?)\s*(?:€|евро|eur|лв\.?|лева)?`
 const DEPOSIT_WORD = String.raw`(?:капаро|аванс|предплата|депозит)`
 // A deposit or payment can say how it was paid; cash is the default, so the words only need to go.
 const CASH = String.raw`в\s+брой`
 const PAID_WORD = String.raw`(?:платено|платена|платен|платих|платили|получих|получено)`
+// The small words between "не" or "ще" and "платено": "не ми е", "ще бъде", "не е още".
+const SMALL_WORDS = String.raw`(?:\s+(?:съм|си|е|сме|сте|са|беше|бяха|било|бъде|бъдат|се|ми|ти|му|й|ни|ви|им|го|я|ги|все|още))`
+const ANY_PAID_WORD = String.raw`(?:${PAID_WORD}|платени|платил[ао]?)`
+// "не е платено", "още не са платили", "неплатено"
+const NOT_PAID = String.raw`(?:(?:все\s+)?още\s+)?(?:не${SMALL_WORDS}*\s+${ANY_PAID_WORD}|неплатен[аои]?)`
+// "ще бъде платено", "трябва да е платено", "дали е платено"
+const MAYBE_PAID = String.raw`(?:трябва\s+)?(?:ще|да|дали|ако)${SMALL_WORDS}+\s+${ANY_PAID_WORD}`
+const UNPAID = String.raw`(?:${NOT_PAID}|${MAYBE_PAID})(?:\s+още)?(?:\s+${CASH})?`
 const WEEKDAYS = [
   'неделя',
   'понеделник',
@@ -133,14 +141,44 @@ function dayMonthDate(
   return isValidDate(date) ? date : null
 }
 
+// A year can say it is one: "20.10.2026 г."
+const YEAR_MARK = String.raw`(?:\s*(?:г\.?|год\.?|година))?`
+const DAY_MONTH = new RegExp(
+  String.raw`^(\d{1,2})[./](\d{1,2})(?:\.|[./](\d{2}|\d{4})(?:\.|${YEAR_MARK}))?$`,
+)
 const DAY_MONTH_NAME = new RegExp(
-  String.raw`^(\d{1,2})(?:-(?:ви|ри|ти))?\s+(${MONTH_NAMES})\.?(?:\s+(\d{4}))?$`,
+  String.raw`^(\d{1,2})(?:-(?:ви|ри|ти))?\s+(${MONTH_NAMES})\.?(?:\s+(\d{4})${YEAR_MARK})?$`,
 )
 
 // A time with nothing else around it: "11:00", "от 9:30 ч", "в 11". "от 5" alone is not
 // one: it is too often part of a title or a price.
 const BARE_TIME =
-  /^(?:в\s*(\d{1,2})(?::(\d{2}))?|(?:от\s*)?(\d{1,2}):(\d{2}))\s*(?:ч\.?)?$/
+  /^(?:в\s*(\d{1,2})(?::(\d{2}))?|(?:от\s*)?(\d{1,2}):(\d{2}))\s*(?:ч\.?|часа?)?$/
+
+// A time after a day: "9:30", "в 9 часа", "9ч", "в 14.30". Without "в", "2 часа" is
+// how long the work takes.
+const DAY_TIMES = [
+  /\s+(?:в|от)?\s*(\d{1,2}):(\d{2})\s*(?:ч\.?|часа?)?$/,
+  /\s+(?:в|от)\s+(\d{1,2})(?:\.(\d{2}))?\s*(?:ч\.?|часа?)?$/,
+  /\s+(\d{1,2})(?:\.(\d{2}))?\s*ч\.?$/,
+]
+
+/**
+ * "утре 14.30": only right after a day's name is a bare "14.30" the time, and
+ * not an amount. One that can be a date is that date ("петък 23.10"), unless
+ * the day is a known one: "утре 9.10" is ten past nine, or the 9th itself.
+ */
+function dottedTime(text: string, today: string): ParsedDate | null {
+  const match = /^(.*\D)\s+(\d{1,2})\.(\d{2})$/.exec(text)
+  if (!match || /\d/.test(match[1])) return null
+  const day = parseDate(match[1], today)
+  if (!day) return null
+  const asDate = dayMonthDate(match[2], Number(match[3]), undefined, today)
+  if (asDate === day.date) return day
+  if (asDate && !/(?:днес|утре|вдругиден)$/.test(match[1])) return null
+  const time = { hour: Number(match[2]), minute: Number(match[3]) }
+  return time.hour > 23 || time.minute > 59 ? null : { ...day, time }
+}
 
 export function parseDate(
   segment: string,
@@ -166,10 +204,10 @@ export function parseDate(
     }
   }
 
-  const timeMatch =
-    base.match(/\s+(?:в|от)?\s*(\d{1,2}):(\d{2})\s*(?:ч\.?)?$/) ??
-    base.match(/\s+(?:в|от)\s+(\d{1,2})\s*(?:ч\.?)?$/)
-  if (timeMatch && timeMatch.index !== undefined) {
+  const dotted = dottedTime(base, today)
+  if (dotted) return dotted
+  const timeMatch = DAY_TIMES.map((pattern) => pattern.exec(base)).find(Boolean)
+  if (timeMatch) {
     const hour = Number(timeMatch[1])
     const minute = timeMatch[2] ? Number(timeMatch[2]) : 0
     if (hour > 23 || minute > 59) return null
@@ -192,9 +230,7 @@ export function parseDate(
       const nextMonday = addDays(today, (8 - weekdayOf(today)) % 7 || 7)
       date = addDays(nextMonday, (weekdayIndex(nextWeek[1]) + 6) % 7)
     }
-    const dayMonth = text.match(
-      /^(\d{1,2})[./](\d{1,2})(?:[./](\d{2}|\d{4}))?$/,
-    )
+    const dayMonth = text.match(DAY_MONTH)
     const dayName = text.match(DAY_MONTH_NAME)
     if (dayMonth) {
       date = dayMonthDate(dayMonth[1], Number(dayMonth[2]), dayMonth[3], today)
@@ -221,7 +257,8 @@ export function parseDate(
 }
 
 function looksLikeName(text: string) {
-  const words = text.split(/\s+/)
+  // A number can end one: "Вход 2".
+  const words = text.replace(/\s+\d+$/, '').split(/\s+/)
   return words.length <= 3 && words.every((word) => /^[A-ZА-Я„"]/.test(word))
 }
 
@@ -297,36 +334,183 @@ const PAID_PATTERNS: Array<{
   },
 ]
 
+/** The text without what was matched in it. */
+const cutOut = (text: string, match: RegExpExecArray) =>
+  `${text.slice(0, match.index)} ${text.slice(match.index + match[0].length)}`
+    .replace(/\s+/g, ' ')
+    .trim()
+
 /** The first payment phrase in the text, and where it sits. */
 function findPaid(text: string): { cents: number | null; rest: string } | null {
   for (const { pattern, cents } of PAID_PATTERNS) {
     const match = pattern.exec(text)
-    if (match) {
-      return {
-        cents: cents(match),
-        rest: `${text.slice(0, match.index)} ${text.slice(match.index + match[0].length)}`
-          .replace(/\s+/g, ' ')
-          .trim(),
-      }
-    }
+    if (!match) continue
+    const found = cents(match)
+    // Digits that are no amount ("платено 012") don't mean the whole price either.
+    if (found === null && /\d/.test(match[0])) continue
+    return { cents: found, rest: cutOut(text, match) }
   }
   return null
 }
 
+// An amount right after the phrase, and not a date or a length of time: "20.10", "2 месеца".
+const AMOUNT_NEXT = String.raw`(?:\s*:?\s*(?!\d{1,2}[./:]\d|\d{1,2}(?:-\S+)?\s+(?:ден|дни|седмиц|месец|${MONTH_NAMES}))${MONEY}(?=\s|$))`
+// An unpaid phrase, with the deposit it speaks of: "капаро 20 не е платено", "не е платено
+// капаро". In "капаро 1000 не е платено 2400" the deposit has its own amount, and was paid.
+const UNPAID_PHRASE = new RegExp(
+  [
+    String.raw`${DEPOSIT_WORD}\s+${UNPAID}${AMOUNT_NEXT}?`,
+    String.raw`(?:${DEPOSIT_WORD}\s*:?\s*${MONEY}|(?<=^\s*)${MONEY}\s*${DEPOSIT_WORD})\s+${UNPAID}(?!${AMOUNT_NEXT})`,
+    String.raw`${UNPAID}\s+(?:${DEPOSIT_WORD}(?:\s*:?\s*${MONEY})?|${MONEY}\s*${DEPOSIT_WORD}(?!\s*:?\s*\d))`,
+    UNPAID,
+  ]
+    .map((phrase) => String.raw`(?<=^|\s)${phrase}(?=[.!]*(?:\s|$))[.!]*`)
+    .join('|'),
+  'gi',
+)
+const ENDS_WITH_MONEY = new RegExp(`${MONEY}$`, 'i')
+const NOT_PAID_WITHIN = new RegExp(`(?:^|\\s)${NOT_PAID}`, 'i')
+// The places of an unpaid phrase and of an amount in a part of the line, until it is known
+// whether they stay in the title. No keyboard types these.
+const PHRASE = '\uE000'
+const AMOUNT = '\uE001'
+
+/** Whether the title reads whole without a phrase that ends it, after these words. */
+function readsWithout(phrase: string, before: string) {
+  // An unpaid deposit's amount, and "ще бъде платено", are told by nothing else.
+  if (/\d/.test(phrase) || !NOT_PAID_WITHIN.test(phrase)) return false
+  if (!before || before.endsWith(AMOUNT)) return true
+  if (ENDS_WITH_MONEY.test(before)) return false
+  // "клиентът не е платил" says who, and "частта не е платено" what; "ремонт не е платено"
+  // is only about the money.
+  return (
+    /платено/i.test(phrase) &&
+    !/(?:т[оае]|[ъя]т|(?:^|\s)(?:ако|дали|че|всичко|нищо|частично))$/i.test(
+      before,
+    )
+  )
+}
+
+/** An amount in the line, which may be the price. */
+type Amount = {
+  cents: number
+  typed: string
+  /** The part of the title it goes back to when it isn't. */
+  at: number
+  /** "title": after other words. "owed": next to "не е платено". */
+  place: 'alone' | 'title' | 'owed'
+  /** An address's number, which can't be a price: "ет. 3". */
+  label: boolean
+}
+
+/**
+ * The first amount is the price. A bare number at the end of the title gives
+ * way to a larger amount alone ("шкаф 60, 250"), and what is owed counts only
+ * when nothing was received: after "капаро 1000" it is what remains.
+ */
+function pickPrice(amounts: Amount[], received: boolean) {
+  const known = amounts.filter(({ place }) => place !== 'owed' || !received)
+  const first = known.find(({ place }) => place !== 'owed') ?? known.at(0)
+  if (first?.place !== 'title' || !/\d$/.test(first.typed)) return first
+  const larger = known.find(
+    ({ place, cents }) =>
+      place !== 'title' && (first.label || cents > first.cents),
+  )
+  return larger ?? first
+}
+
+const ADDRESS_LABEL = String.raw`(?:^|\s)(?:ет|ап|бл|вх|№)\.?`
+const ADDRESS_LABEL_END = new RegExp(`${ADDRESS_LABEL}$`, 'i')
+
+// What a comma inside an amount follows: "1" in "1,200", and "1200" or "1.200" in "1200,50".
+// A number stuck to a word or to another number is not an amount's.
+const BEFORE_THOUSANDS = /(?:^|\s|\D:)([1-9]\d{0,2}(?:,\d{3})*)$/
+const BEFORE_CENTS = /(?:^|\s|\D:)(?:\d+|[1-9]\d{0,2}(?:\.\d{3})+)$/
+const ADDRESS_BEFORE = new RegExp(String.raw`${ADDRESS_LABEL}\s*\d+$`, 'i')
+const HOUR_BEFORE = /(?:^|\s)(?:в|от)\s+\d{1,2}$/i
+const CURRENCY = String.raw`(?:€|евро|eur|лв\.?|лева)`
+const PAYMENT_AFTER = new RegExp(
+  String.raw`^\d{3}(?:\.\d{1,2})?\s*${CURRENCY}?\s*(?:${DEPOSIT_WORD}|${PAID_WORD}|${CASH})(?=\s|$)`,
+  'i',
+)
+const CURRENCY_AFTER = new RegExp(
+  String.raw`^\d{3}(?:\.\d{1,2})?\s*${CURRENCY}`,
+  'i',
+)
+
+/** Whether the text ends with a whole phone: "Петър 0899 111 222", but not "0899 111 222 12". */
+function endsWithPhone(text: string) {
+  const phone = /(?:^|\D)((?:\+|0)\d[\d\s()-]*\d\d)$/.exec(text)?.[1]
+  return (
+    phone !== undefined &&
+    phoneLengthFits(phone) &&
+    digitsOf(phone).length <= 12
+  )
+}
+
+/** Whether the comma between these is an amount's own: "1,200", "1200,50". */
+function isInsideAmount(before: string, after: string, first: boolean) {
+  if (endsWithPhone(before) || ADDRESS_BEFORE.test(before)) return false
+  if (/^\d{1,2}(?!\d|[.:/]\d)/.test(after)) return BEFORE_CENTS.test(before)
+  if (!/^\d{3}(?!\d)/.test(after) || HOUR_BEFORE.test(before)) return false
+  const thousands = BEFORE_THOUSANDS.exec(before)?.[1]
+  if (!thousands) return false
+  if (thousands.length === 1) return true
+  const payment = PAYMENT_AFTER.test(after)
+  // "950,300" is two amounts: from 100,000 up the currency has to say.
+  if (thousands.length > 2 && (payment || !CURRENCY_AFTER.test(after)))
+    return false
+  // "шкаф 60,250" is a size and its price, and "60,100 в брой" a price and a payment.
+  // "12,350" is one amount when it stands alone, and a round "12,500" always.
+  const alone = /^\s*\S+$/.test(before) && (first || before.startsWith(' '))
+  return /^[05]00/.test(after) || ((alone || thousands.length > 3) && !payment)
+}
+
+/**
+ * The parts between commas, semicolons and new lines. A comma with no space
+ * and an amount's digits around it ("1,200", "1200,50") is the amount's own.
+ */
+function splitLine(text: string) {
+  const parts: string[] = []
+  for (const chunk of text.split(/[;\n]/)) {
+    const [first, ...pieces] = chunk.split(',')
+    let part = first
+    pieces.forEach((piece, index) => {
+      const next = pieces.at(index + 1)
+      // "300,2,утре" and "5,20,3" are lists, not amounts with cents.
+      const listed =
+        next !== undefined &&
+        (/^\d$/.test(piece) || (/^\d\d$/.test(piece) && /^\d/.test(next)))
+      if (!listed && isInsideAmount(part, piece, index === 0))
+        part += `,${piece}`
+      else {
+        parts.push(part)
+        part = piece
+      }
+    })
+    parts.push(part)
+  }
+  return parts.map((part) => part.trim()).filter(Boolean)
+}
+
 export function parseLine(text: string, ctx: ParseContext): ParsedLine {
-  // "1200,50" is a decimal comma, not a separator: no space and 1–2 digits after it.
-  const segments = text
-    .replace(/(\d),(\d{1,2})(?![\d,])/g, '$1.$2')
-    .split(/[,;\n]+/)
-    .map((segment) => segment.trim())
-    .filter(Boolean)
-  let priceCents: number | null = null
+  // Taken out first, so that nothing below reads the "платено" in them.
+  const phrases: string[] = []
+  const segments = splitLine(text.replace(/[\uE000\uE001]/g, '')).map((part) =>
+    part.replace(UNPAID_PHRASE, (phrase) => {
+      phrases.push(phrase)
+      return PHRASE
+    }),
+  )
+  const amounts: Amount[] = []
   let depositCents: number | null = null
   let paid: ParsedPaid | null = null
   let date: ParsedDate | null = null
+  let dateTyped = ''
   let phone: string | null = null
-  const rest: string[] = []
-  const exactMoney = new RegExp(`^${MONEY}$`, 'i')
+  let rest: string[] = []
+  const lastAmount = new RegExp(`^(?:(.*\\D)\\s+)?${MONEY}$`, 'i')
+  const cashOnly = new RegExp(`^${CASH}$`, 'i')
   // A deposit and a payment are both "money received now": the first one said stays.
   const depositWord = new RegExp(
     `(?:^|\\s)${DEPOSIT_WORD}\\s*:?\\s*${MONEY}(?:\\s*${CASH})?`,
@@ -344,21 +528,22 @@ export function parseLine(text: string, ctx: ParseContext): ParsedLine {
       )
     const wholePaid = findPaid(segment)
     const isPaid =
-      (wholePaid !== null && !wholePaid.rest) ||
-      new RegExp(`^${CASH}$`, 'i').test(segment)
+      (wholePaid !== null && !wholePaid.rest) || cashOnly.test(segment)
+    // "не е платено, в брой" says how it will be paid.
+    if (phrases.length && cashOnly.test(segment)) continue
     if (depositMatch || isPaid) {
       // One payment per line: a second one stays in the title to be seen, not half-read.
-      if (depositMatch ? paid !== null : depositCents !== null) {
-        rest.push(segment)
-      } else if (depositMatch) {
+      if (depositCents !== null || paid !== null) rest.push(segment)
+      else if (depositMatch) {
         depositCents = money(depositMatch[1])
-      } else {
-        paid = { cents: wholePaid?.cents ?? null }
-      }
+        // "капаро 012" is no amount, but it was typed.
+        if (depositCents === null) rest.push(segment)
+      } else paid = { cents: wholePaid?.cents ?? null }
       continue
     }
     if (isPhone(segment)) {
-      phone = segment
+      if (phone === null) phone = segment
+      else rest.push(segment)
       continue
     }
     // No commas around the phone: read it as if they were there.
@@ -370,26 +555,25 @@ export function parseLine(text: string, ctx: ParseContext): ParsedLine {
     }
     const parsedDate = parseDate(segment, ctx.today, ctx.now)
     if (parsedDate) {
+      // The last date counts; one written in numbers before it stays to be seen.
+      if (/\d/.test(dateTyped)) rest.push(dateTyped)
       date = parsedDate
-      continue
-    }
-    const exactPrice = exactMoney.exec(segment)
-    if (priceCents === null && exactPrice) {
-      priceCents = money(exactPrice[1])
+      dateTyped = segment
       continue
     }
     // A segment that mixes words with fields ("кухня 3400 утре"): peel the
     // fields off the end, in any order, until nothing more comes off.
     let words = segment
-    for (let pass = 0; pass < 4; pass++) {
-      const before = words
+    let kept = ''
+    // The last one read: what is owed can have the price before it.
+    let amount = null as Amount | null
+    let before: string
+    do {
+      before = words
       const inlineDeposit = depositWord.exec(words)
       if (depositCents === null && paid === null && inlineDeposit) {
         depositCents = money(inlineDeposit[1])
-        words =
-          `${words.slice(0, inlineDeposit.index)} ${words.slice(inlineDeposit.index + inlineDeposit[0].length)}`
-            .replace(/\s+/g, ' ')
-            .trim()
+        if (depositCents !== null) words = cutOut(words, inlineDeposit)
       }
       const inlinePaid: ReturnType<typeof findPaid> =
         depositCents === null && paid === null ? findPaid(words) : null
@@ -398,31 +582,82 @@ export function parseLine(text: string, ctx: ParseContext): ParsedLine {
         words = inlinePaid.rest
       }
       const tokens = words.split(/\s+/)
-      for (
-        let n = Math.min(5, tokens.length - 1);
-        n >= 1 && date === null;
-        n--
-      ) {
-        const tail = parseDate(tokens.slice(-n).join(' '), ctx.today, ctx.now)
+      for (let n = Math.min(8, tokens.length); n >= 1 && date === null; n--) {
+        const typed = tokens.slice(-n).join(' ')
+        const tail = parseDate(typed, ctx.today, ctx.now)
         if (tail) {
           date = tail
+          dateTyped = typed
           words = tokens.slice(0, -n).join(' ')
         }
       }
-      const trailing = words.match(new RegExp(`^(.*\\D)\\s+${MONEY}$`, 'i'))
-      if (priceCents === null && trailing) {
-        priceCents = money(trailing[2])
-        words = trailing[1].trim()
+      const last: RegExpExecArray | null =
+        amount?.place === 'title' ? null : lastAmount.exec(words)
+      const cents: number | null = last && money(last[2])
+      if (last && cents !== null) {
+        // No words before it when the amount is all there is.
+        const title = ((last[1] as string | undefined) ?? '').trim()
+        const typed = words.slice(title.length).trim()
+        // "не е платено 60" or "60 не е платено", but not the 3400 in "кухня 3400 капаро
+        // 1000 не е платено 2400".
+        const owed =
+          title.endsWith(PHRASE) ||
+          (kept.startsWith(PHRASE) &&
+            !kept.includes(AMOUNT) &&
+            segment.includes(`${typed} ${PHRASE}`))
+        amount = {
+          cents,
+          typed,
+          at: rest.length,
+          place: owed ? 'owed' : 'title',
+          label: /^\d+$/.test(typed) && ADDRESS_LABEL_END.test(title),
+        }
+        amounts.push(amount)
+        kept = `${AMOUNT} ${kept}`
+        words = title
       }
-      const exactWords = exactMoney.exec(words)
-      if (priceCents === null && exactWords) {
-        priceCents = money(exactWords[1])
-        words = ''
+      const phraseAt = words.lastIndexOf(PHRASE)
+      if (words === before && phraseAt >= 0) {
+        kept = `${words.slice(phraseAt)} ${kept}`
+        words = words.slice(0, phraseAt).trim()
       }
-      if (words === before) break
-    }
-    if (words) rest.push(words)
+    } while (words !== before)
+    if (amount?.place === 'title' && !words) amount.place = 'alone'
+    rest.push(`${words} ${kept}`.trim())
   }
+
+  const price = pickPrice(amounts, depositCents !== null || paid !== null)
+  let priceCents = price?.cents ?? null
+  // The title gets back every amount that isn't the price, and the phrases that say more
+  // than that nothing was received.
+  rest = rest.map((part, at) => {
+    // The last one in a part was read first.
+    const own = amounts.filter((one) => one.at === at).reverse()
+    const title = part.replaceAll(AMOUNT, () => {
+      const amount = own.shift()
+      return !amount || amount === price ? AMOUNT : amount.typed
+    })
+    return title
+      .replaceAll(PHRASE, (_, offset: number) => {
+        const phrase = phrases.shift() ?? ''
+        const after = title.slice(offset + PHRASE.length).trim()
+        const drops =
+          (!after || after === AMOUNT) &&
+          readsWithout(phrase, title.slice(0, offset).trim())
+        return drops ? '' : phrase
+      })
+      .replace(AMOUNT, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+  })
+  // "Иван Петров 2, брава, 60" is still for Иван Петров.
+  const number = amounts.find(({ at }) => at === 0)?.typed
+  if (number && rest[0].endsWith(` ${number}`) && rest.slice(1).some(Boolean)) {
+    const name = rest[0].slice(0, -number.length).trim()
+    const found = (who: string) => searchClients(ctx.clients, who).length > 0
+    if (!found(rest[0]) && found(name)) rest = [name, ...rest.slice(1), number]
+  }
+  rest = rest.filter(Boolean)
 
   let client: ParsedClient | null = null
   let candidates: ClientCandidate[] = []
@@ -434,8 +669,10 @@ export function parseLine(text: string, ctx: ParseContext): ParsedLine {
     client = { kind: 'none' }
     rest.shift()
   } else if (rest.length) {
+    // A few digits left over from an amount or a date are in many phones.
+    const names = /\p{L}/u.test(rest[0]) || digitsOf(rest[0]).length > 4
     const hits =
-      /^[A-ZА-Я„"]/.test(rest[0]) || rest.length > 1
+      names && (/^[A-ZА-Я„"]/.test(rest[0]) || rest.length > 1)
         ? searchClients(ctx.clients, rest[0])
         : []
     // Two "Иван"s and a phone: the phone says which one.
@@ -524,7 +761,7 @@ export function clientTexts(
   if (client?.kind === 'new' && client.name !== phone) texts.push(client.name)
   else if (client?.kind !== 'none') {
     // The first part, whole, and its first words: no comma after the name.
-    const part = title.split(',')[0]
+    const part = title.split(', ')[0]
     const words = part.split(/\s+/)
     texts.push(part, ...[3, 2, 1].map((n) => words.slice(0, n).join(' ')))
   }

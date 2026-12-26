@@ -230,7 +230,7 @@ export function ClientForm({
           )}
         </Field>
         <ToggleGroup
-          aria-label={m.client_name()}
+          aria-label={m.client_kind()}
           value={[kind]}
           onValueChange={(next: string[]) => {
             if (next[0]) setKind(next[0] as ClientDoc['kind'])

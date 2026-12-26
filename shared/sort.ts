@@ -48,16 +48,21 @@ export function sortFromSearch<TKey extends string>(
     : null
 }
 
-/** The sort part of an address, with anything unknown dropped (for `validateSearch`). */
+/**
+ * The sort part of an address, for `validateSearch`. Anything unknown is set
+ * to undefined, not left out: the router lays the result over the raw address,
+ * so a key that is missing here would reach the page as it was typed.
+ */
 export function parseSortSearch<TKey extends string>(
   search: Record<string, unknown>,
   keys: readonly TKey[],
 ): SortSearch<TKey> {
   const key = keys.find((item) => item === search.sort)
-  if (!key) return {}
-  return search.order === 'asc' || search.order === 'desc'
-    ? { sort: key, order: search.order }
-    : { sort: key }
+  const { order } = search
+  return {
+    sort: key,
+    order: key && (order === 'asc' || order === 'desc') ? order : undefined,
+  }
 }
 
 /** The address parser reads "12" as a number: words are kept as text. */
