@@ -244,7 +244,6 @@ function ItemPage() {
             target={{ itemId: item._id }}
             initialDate={today}
             onDone={sheet.close}
-            onDirtyChange={sheet.setDirty}
           />
         )}
       </DetailSheet>

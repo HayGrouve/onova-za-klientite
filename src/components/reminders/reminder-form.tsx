@@ -1,5 +1,5 @@
 import { useMutation } from 'convex/react'
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { api } from '../../../convex/_generated/api'
 import type { Id } from '../../../convex/_generated/dataModel'
 import { useSubmit } from '#/components/money/use-submit'
@@ -9,6 +9,7 @@ import { Field, FieldGroup, FieldLabel } from '#/components/ui/field'
 import { Input } from '#/components/ui/input'
 import { Spinner } from '#/components/ui/spinner'
 import { useToday } from '#/hooks/use-today'
+import { useUnsaved } from '#/hooks/use-unsaved'
 import { m } from '#/paraglide/messages.js'
 
 /** A reminder for a client, job or item. The rule (Q5) only fills this in; saving is the person's call. */
@@ -20,7 +21,6 @@ export function ReminderForm({
   source = 'manual',
   onDone,
   onSkip,
-  onDirtyChange,
 }: {
   businessId: Id<'businesses'>
   target: { clientId?: Id<'clients'>; jobId?: Id<'jobs'>; itemId?: Id<'items'> }
@@ -29,20 +29,13 @@ export function ReminderForm({
   source?: 'manual' | 'rule'
   onDone: () => void
   onSkip?: () => void
-  /** Tells the sheet whether there are unsaved changes. */
-  onDirtyChange: (dirty: boolean) => void
 }) {
   const add = useMutation(api.reminders.add)
   const { busy, run } = useSubmit(onDone)
   const today = useToday()
   const [date, setDate] = useState(initialDate)
   const [note, setNote] = useState(initialNote)
-  const dirty = date !== initialDate || note !== initialNote
-  useEffect(() => {
-    onDirtyChange(dirty)
-  }, [dirty, onDirtyChange])
-  // A form that goes away has nothing left unsaved.
-  useEffect(() => () => onDirtyChange(false), [onDirtyChange])
+  useUnsaved(date !== initialDate || note !== initialNote)
   return (
     <form
       className="flex flex-col gap-5"

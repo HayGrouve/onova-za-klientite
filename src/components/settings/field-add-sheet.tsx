@@ -3,6 +3,7 @@ import { useMutation } from 'convex/react'
 import { useRef, useState } from 'react'
 import { api } from '../../../convex/_generated/api'
 import type { Id } from '../../../convex/_generated/dataModel'
+import { FormSheet } from '#/components/bottom-sheet'
 import { useSubmit } from '#/components/money/use-submit'
 import { ReloadNotice } from '#/components/offline/reload-notice'
 import { FieldTypePicker } from '#/components/settings/field-type-picker'
@@ -15,7 +16,6 @@ import {
 } from '#/components/ui/field'
 import { Input } from '#/components/ui/input'
 import {
-  Sheet,
   SheetContent,
   SheetDescription,
   SheetHeader,
@@ -44,7 +44,7 @@ export function AddFieldSheet({
   onOpenChange: (open: boolean) => void
 }) {
   return (
-    <Sheet open={open} onOpenChange={onOpenChange}>
+    <FormSheet open={open} onClose={() => onOpenChange(false)}>
       <SheetContent
         side="bottom"
         className="max-h-[92dvh] overflow-y-auto rounded-t-3xl"
@@ -64,7 +64,7 @@ export function AddFieldSheet({
           />
         </div>
       </SheetContent>
-    </Sheet>
+    </FormSheet>
   )
 }
 

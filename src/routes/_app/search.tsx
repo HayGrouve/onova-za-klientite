@@ -73,9 +73,7 @@ function SearchPage() {
 
   return (
     <div className="flex flex-col gap-4 pt-2">
-      <h1 id="page-title" className="sr-only">
-        {m.search_open()}
-      </h1>
+      <h1 className="sr-only">{m.search_open()}</h1>
       <div className="px-4 lg:max-w-2xl">
         <InputGroup className="lg:h-12 lg:bg-card lg:text-base">
           <InputGroupAddon>

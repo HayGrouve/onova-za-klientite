@@ -601,7 +601,6 @@ function ClientPage({ clientId }: { clientId: string }) {
             target={{ clientId: client._id }}
             initialDate={today}
             onDone={sheet.close}
-            onDirtyChange={sheet.setDirty}
           />
         )}
       </DetailSheet>

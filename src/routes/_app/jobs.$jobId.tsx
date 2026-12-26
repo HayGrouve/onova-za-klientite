@@ -919,7 +919,6 @@ function JobPage() {
             target={{ jobId: job._id, itemId: job.itemIds.at(0) }}
             initialDate={today}
             onDone={sheet.close}
-            onDirtyChange={sheet.setDirty}
           />
         )}
         {sheet.panel?.kind === 'items' && client && (

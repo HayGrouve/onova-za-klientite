@@ -249,11 +249,15 @@ function OptionRow({
   onToggleArchived: () => Promise<void>
 }) {
   const [text, setText] = useState(name)
-  useUnsaved(text !== name)
+  const [saving, setSaving] = useState(false)
+  useUnsaved(text.trim() !== name && !saving)
   const commit = () => {
     const next = text.trim()
     if (!next) setText(name)
-    else if (next !== name) void onRename(next)
+    else if (next !== name) {
+      setSaving(true)
+      void onRename(next).then(() => setSaving(false))
+    }
   }
   return (
     <div className="flex gap-2">

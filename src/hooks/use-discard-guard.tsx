@@ -2,6 +2,7 @@ import { useBlocker } from '@tanstack/react-router'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ComponentProps } from 'react'
 import { DiscardSheet } from '#/components/discard-sheet'
+import { useStableCallback } from '#/hooks/use-stable-callback'
 import { useUnsaved } from '#/hooks/use-unsaved'
 import { holdReload } from '#/lib/reload-hold'
 
@@ -37,20 +38,24 @@ export async function askThenLeave(leave: () => unknown) {
  * Guards a sheet that holds a form. The form reports whether it has unsaved
  * changes through `setDirty`; the sheet closes through `close`, which asks
  * first when there are some, and so does leaving the page under it (Back, a
- * link) or closing the tab. Render `prompt` next to the sheet.
+ * link) or closing the tab. Render `prompt` next to the sheet. With `open`, a
+ * sheet that is closing has nothing left to ask about, whatever its form says
+ * while it goes. `FormSheet` does all of this for forms that use `useUnsaved`.
  *
  *   <Sheet open={open} onOpenChange={(next) => next ? setOpen(true) : guard.close(() => setOpen(false))}>
  *     <Form onDirtyChange={guard.setDirty} onDone={() => setOpen(false)} />
  *   </Sheet>
  *   {guard.prompt}
  */
-export function useSheetGuard() {
+export function useSheetGuard(open = true) {
   const dirty = useRef(false)
+  const [unsaved, setUnsaved] = useState(false)
   const [pending, setPending] = useState<(() => void) | null>(null)
   // Unsaved changes also hold the app's own reload (ADR 0010).
   const release = useRef<() => void>(undefined)
   const setDirty = useCallback((next: boolean) => {
     dirty.current = next
+    setUnsaved(next)
     if (next) {
       release.current ??= holdReload()
     } else {
@@ -60,13 +65,14 @@ export function useSheetGuard() {
   }, [])
   useEffect(() => () => setDirty(false), [setDirty])
   const close = useCallback((done: () => void) => {
-    if (dirty.current) setPending(() => done)
+    if (dirty.current && agreed === 0) setPending(() => done)
     else done()
   }, [])
-  const isDirty = useCallback(() => dirty.current, [])
+  const isDirty = useCallback(() => open && dirty.current, [open])
   const prompt = (
     <SheetQuestion
       isDirty={isDirty}
+      unsaved={unsaved}
       closing={pending !== null}
       onKeep={() => setPending(null)}
       onDiscard={() => {
@@ -82,11 +88,13 @@ export function useSheetGuard() {
 /** A sheet guard's one question, whether the sheet closes or the page under it goes. */
 function SheetQuestion({
   isDirty,
+  unsaved,
   closing,
   onKeep,
   onDiscard,
 }: {
   isDirty: () => boolean
+  unsaved: boolean
   closing: boolean
   onKeep: () => void
   onDiscard: () => void
@@ -101,17 +109,27 @@ function SheetQuestion({
     enableBeforeUnload: isDirty,
     withResolver: true,
   })
+  const asking = closing || blocker.status === 'blocked'
+  // A sheet around this one's guard has nothing to add to the answer.
+  const go = () =>
+    void leaveAgreed(() => {
+      onDiscard()
+      blocker.proceed?.()
+    })
+  // Saved while the question is open, by a save on its way or a box that
+  // saves when it loses focus: there is nothing left to ask.
+  const goOn = useStableCallback(go)
+  useEffect(() => {
+    if (asking && !unsaved) goOn()
+  }, [asking, unsaved, goOn])
   return (
     <DiscardSheet
-      open={closing || blocker.status === 'blocked'}
+      open={asking && unsaved}
       onKeep={() => {
         onKeep()
         blocker.reset?.()
       }}
-      onDiscard={() => {
-        onDiscard()
-        void leaveAgreed(() => blocker.proceed?.())
-      }}
+      onDiscard={go}
     />
   )
 }
