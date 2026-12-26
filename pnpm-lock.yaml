@@ -105,6 +105,9 @@ importers:
       '@inlang/paraglide-js':
         specifier: ^2.26.0
         version: 2.26.0(typescript@6.0.3)(vite@8.3.3(@types/node@22.20.5)(esbuild@0.27.0)(jiti@2.7.0)(yaml@2.9.1))
+      '@inlang/plugin-message-format':
+        specifier: 4.6.4
+        version: 4.6.4
       '@playwright/test':
         specifier: ^1.63.0
         version: 1.63.0
@@ -994,11 +997,18 @@ packages:
       vite:
         optional: true
 
+  '@inlang/plugin-message-format@4.6.4':
+    resolution: {integrity: sha512-A/F719Epcf0FUqt8t5TNP7ohsAgJbadNvgrP+C47gz22mmREHDogt0dzJYlCn3OgwaHteyvXrVGQFWpiEWvm6A==}
+
   '@inlang/recommend-sherlock@0.2.1':
     resolution: {integrity: sha512-ckv8HvHy/iTqaVAEKrr+gnl+p3XFNwe5D2+6w6wJk2ORV2XkcRkKOJ/XsTUJbPSiyi4PI+p+T3bqbmNx/rDUlg==}
 
   '@inlang/sdk@3.1.0':
     resolution: {integrity: sha512-l8LqeyqLfe00cmDvKY7J6YuCkfWVfgzaNWlB8IAHxWOWqkUAwyG4AhuMYUiBbeA0wM6zdVphPCG2lay/OzTdFg==}
+    engines: {node: '>=20.0.0'}
+
+  '@inlang/sdk@4.3.2':
+    resolution: {integrity: sha512-ejqbb5u6ELbkVeWvPZVgpsfNfr+O+zfCGAUE2HRKNg/k7Hmc0FV1KCLWYQliyYoRZ63eafmQvOPqw6Z2izdr8g==}
     engines: {node: '>=20.0.0'}
 
   '@jridgewell/gen-mapping@0.3.13':
@@ -1019,6 +1029,9 @@ packages:
 
   '@lix-js/sdk@0.19.0':
     resolution: {integrity: sha512-ks7hKZdJGH0APlSLWtFYCXDO3yIoleoPqzLgkZYtMbaiWRN2Ih772tNGGBZFLKbutq6DuNRwcjNkG94KqWRbBA==}
+
+  '@lix-js/sdk@0.20.1':
+    resolution: {integrity: sha512-oscOFP8Cr1My6Wh2KVYC9+aJ1mHs+d7vnD+7PPJaA4L+Y1FR37Sm99SrFGfvUizaj/XtRi2GlDF2IOFt9iXMNQ==}
 
   '@modelcontextprotocol/sdk@1.32.1':
     resolution: {integrity: sha512-2DdE+SJDtzLEEWzY1ZjY7Q+VcPhcV1KisD3zI4u0XZyktsjHum1mwbMI+JaulUBi2OZk+KJAi2uPXzxichPkdw==}
@@ -5364,6 +5377,11 @@ snapshots:
       typescript: 6.0.3
       vite: 8.3.3(@types/node@22.20.5)(esbuild@0.27.0)(jiti@2.7.0)(yaml@2.9.1)
 
+  '@inlang/plugin-message-format@4.6.4':
+    dependencies:
+      '@inlang/sdk': 4.3.2
+      '@sinclair/typebox': 0.31.30
+
   '@inlang/recommend-sherlock@0.2.1':
     dependencies:
       comment-json: 4.6.2
@@ -5371,6 +5389,13 @@ snapshots:
   '@inlang/sdk@3.1.0':
     dependencies:
       '@lix-js/sdk': 0.19.0
+      '@sinclair/typebox': 0.31.30
+      kysely: 0.28.17
+      uuid: 14.0.2
+
+  '@inlang/sdk@4.3.2':
+    dependencies:
+      '@lix-js/sdk': 0.20.1
       '@sinclair/typebox': 0.31.30
       kysely: 0.28.17
       uuid: 14.0.2
@@ -5395,6 +5420,12 @@ snapshots:
       '@jridgewell/sourcemap-codec': 1.6.0
 
   '@lix-js/sdk@0.19.0':
+    dependencies:
+      '@bytecodealliance/jco-transpile': 0.13.0
+      binaryen: 130.0.0
+      fflate: 0.8.3
+
+  '@lix-js/sdk@0.20.1':
     dependencies:
       '@bytecodealliance/jco-transpile': 0.13.0
       binaryen: 130.0.0

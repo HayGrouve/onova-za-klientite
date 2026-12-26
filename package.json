@@ -58,6 +58,7 @@
     "@convex-dev/eslint-plugin": "^5.0.0",
     "@edge-runtime/vm": "^5.0.0",
     "@inlang/paraglide-js": "^2.26.0",
+    "@inlang/plugin-message-format": "4.6.4",
     "@playwright/test": "^1.63.0",
     "@tanstack/eslint-config": "0.4.0",
     "@types/node": "^22.10.2",
