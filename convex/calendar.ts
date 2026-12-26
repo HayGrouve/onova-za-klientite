@@ -1,5 +1,5 @@
 import { v } from 'convex/values'
-import { spanDays } from '../shared/calendar'
+import { LONGEST_STRETCH_DAYS, spanDays } from '../shared/calendar'
 import {
   addDays,
   dateInSofia,
@@ -20,12 +20,6 @@ import {
   vJobRow,
   vReminderRow,
 } from './lib/views'
-
-/**
- * How far back a visit may start and still reach into the month: a stretch
- * such as a two-day installation. One longer than this shows from its start.
- */
-const LONGEST_STRETCH_DAYS = 31
 
 /**
  * One month for Today's calendar (D125): its visits with the days each covers,

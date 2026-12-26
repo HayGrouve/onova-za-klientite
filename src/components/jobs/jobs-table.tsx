@@ -1,7 +1,6 @@
 import { Link, useNavigate } from '@tanstack/react-router'
 import { cn } from 'cn'
 import type { JobRowData } from '#/components/job-row'
-import { formatMoment } from '#/components/job-row'
 import { ScrollFade } from '#/components/scroll-fade'
 import { SortableHead } from '#/components/sortable-head'
 import { ListExtras } from '#/components/list-extras'
@@ -15,7 +14,7 @@ import {
   TableRow,
 } from '#/components/ui/table'
 import { useViewer } from '#/hooks/use-viewer'
-import { formatDayShort } from '#/i18n/dates'
+import { formatDayShort, formatMoment } from '#/i18n/dates'
 import { m } from '#/paraglide/messages.js'
 import { jobOwedCents } from '../../../shared/allocation'
 import { isJobLate } from '../../../shared/stages'

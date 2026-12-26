@@ -1,4 +1,4 @@
-import { addDays, parseMoment } from '../../shared/dates'
+import { addDays, dateInSofia, parseMoment } from '../../shared/dates'
 import { m } from '#/paraglide/messages.js'
 
 const DAY = new Intl.DateTimeFormat('bg-BG', {
@@ -51,6 +51,40 @@ export function formatDayShort(date: string, today: string) {
   if (String(year) !== today.slice(0, 4)) return `${day}.${month}.${year}`
   const weekday = SHORT_WEEKDAY.format(new Date(`${date}T12:00:00Z`))
   return `${weekday}, ${day}.${month}`
+}
+
+const TIME = new Intl.DateTimeFormat('bg-BG', {
+  hour: 'numeric',
+  minute: '2-digit',
+  timeZone: 'Europe/Sofia',
+})
+
+/** `short` is for a narrow table cell: the short day form, never a long date. */
+export function formatMoment(
+  ms: number,
+  allDay: boolean,
+  today: string,
+  short = false,
+) {
+  const date = dateInSofia(ms)
+  const day = short ? formatDayShort(date, today) : formatDay(date, today)
+  return allDay ? day : `${day}, ${TIME.format(ms)}`
+}
+
+/**
+ * When a visit is, in a list of `day`'s visits: the day is known, so its time
+ * stands alone. One that started another day says which, so 14:00 yesterday
+ * never reads as 14:00 today.
+ */
+export function formatVisitTime(
+  visit: { start: number; allDay: boolean },
+  day: string,
+  today: string,
+  short = false,
+) {
+  if (dateInSofia(visit.start) !== day)
+    return formatMoment(visit.start, visit.allDay, today, short)
+  return visit.allDay ? m.all_day() : TIME.format(visit.start)
 }
 
 // A date months away needs its year, so it can't be read as this year's.

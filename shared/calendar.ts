@@ -27,6 +27,13 @@ export function shiftMonth(month: string, delta: number): string {
 }
 
 /**
+ * How far back a visit may start and still reach into a month or a day: a
+ * stretch such as a two-day installation. One longer than this shows from its
+ * start.
+ */
+export const LONGEST_STRETCH_DAYS = 31
+
+/**
  * The days from `from` to `to` (both inclusive) that a visit covers: its start
  * day, or every day of a stretch such as a two-day installation.
  */
