@@ -1,5 +1,6 @@
 // @vitest-environment edge-runtime
 import { describe, expect, it } from 'vitest'
+import { addDays } from '../shared/dates'
 import { api } from './_generated/api'
 import {
   addMember,
@@ -367,6 +368,29 @@ describe('a Worker sees only their own work (D89)', () => {
     expect(snapshot.clients.map((client) => client._id)).toEqual([
       mine.clientId,
     ])
+  })
+
+  it('sees the second day of a visit of their job, not of another’s', async () => {
+    const t = setupConvex()
+    const { worker, owner, businessId, mine, theirs } = await workerBusiness(t)
+    for (const { jobId, appointmentId } of [mine, theirs]) {
+      await owner.mutation(api.appointments.cancel, {
+        businessId,
+        appointmentId,
+      })
+      await owner.mutation(api.appointments.add, {
+        businessId,
+        jobId,
+        date: addDays(TODAY, -1),
+        endDate: TODAY,
+      })
+    }
+    const args = { businessId, today: TODAY }
+    const today = await worker.query(api.today.list, args)
+    expect(today.appointments.map((row) => row.job?._id)).toEqual([mine.jobId])
+    expect(today.overdue).toEqual([])
+    const snapshot = await worker.query(api.offline.snapshot, args)
+    expect(snapshot.appointments.map((a) => a.jobId)).toEqual([mine.jobId])
   })
 
   it('still sees their job when it sits behind thousands of the business’s others (D106)', async () => {

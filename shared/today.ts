@@ -1,6 +1,23 @@
-import { isOverdue } from './dates'
+import { dateInSofia, isOverdue, sofiaTimeToUtc } from './dates'
 import { isJobLate, isOpenGroup } from './stages'
 import type { StageGroup } from './stages'
+
+/**
+ * Whether a visit is one of the day's: it starts on it, or it started earlier
+ * and lasts into it, so a two-day installation is on both its days. It then
+ * counts for that whole day, over or not, like a visit that started on it. One
+ * that ended at midnight sharp has nothing of the next day.
+ */
+export function isVisitOn(
+  visit: { start: number; end?: number },
+  date: string,
+): boolean {
+  if (dateInSofia(visit.start) === date) return true
+  const dayStart = sofiaTimeToUtc(date, 0, 0)
+  return (
+    visit.start < dayStart && visit.end !== undefined && visit.end > dayStart
+  )
+}
 
 /** An appointment as Today lists it: the job it belongs to, if any. */
 export type TodayAppointment = {
@@ -14,7 +31,7 @@ export type TodayLists<
   TAppointment extends TodayAppointment,
   TJob extends TodayJob,
 > = {
-  /** Appointments that start today, earliest first. */
+  /** Today's appointments (`isVisitOn`), earliest first. */
   appointments: TAppointment[]
   /** Appointments over the next days, earliest first. */
   upcoming: TAppointment[]

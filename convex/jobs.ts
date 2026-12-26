@@ -33,7 +33,13 @@ import {
   workerJobsIn,
 } from './lib/scope'
 import type { JobPatch } from './lib/ledger'
-import { jobDate, refreshRepeat, setJobRepeat } from './lib/repeat'
+import {
+  jobDate,
+  refreshRepeat,
+  requireLastInSeries,
+  seriesState,
+  setJobRepeat,
+} from './lib/repeat'
 import { jobSearchText } from './lib/search'
 import { cents, optionalDate, optionalText, requiredText } from './lib/validate'
 import {
@@ -501,6 +507,8 @@ export const get = businessQuery({
     return {
       // A Worker sees the price, never what the work cost (D89).
       job: worker ? { ...job, costCents: 0 } : job,
+      // The other jobs of the series may not be the Worker's to see (D89).
+      series: worker ? null : await seriesState(ctx, job),
       client: client && {
         _id: client._id,
         name: client.name,
@@ -527,7 +535,10 @@ export const get = businessQuery({
   },
 })
 
-/** Turns repeating on for a job (Q6). It needs a date: an appointment or a due date. */
+/**
+ * Turns repeating on for a job (Q6), or for the last of its series when it has
+ * a next one already. It needs a date: an appointment or a due date.
+ */
 export const setRepeat = businessMutation({
   args: {
     jobId: v.id('jobs'),
@@ -537,23 +548,30 @@ export const setRepeat = businessMutation({
   returns: v.null(),
   handler: async (ctx, args) => {
     requireRole(ctx.member, 'manager')
-    const job = await getOwned(ctx, 'jobs', args.jobId)
+    const job = await requireLastInSeries(
+      ctx,
+      await getOwned(ctx, 'jobs', args.jobId),
+    )
     if (!(await jobDate(ctx, job))) fail('job.noDate')
     await setJobRepeat(ctx, job, args)
     return null
   },
 })
 
-/** "Stop repeating": no more jobs are created for this series from here. */
+/**
+ * "Stop repeating": no more jobs are created for this series, whichever of its
+ * jobs it is stopped from (D141). The history says so on that job.
+ */
 export const stopRepeat = businessMutation({
   args: { jobId: v.id('jobs') },
   returns: v.null(),
   handler: async (ctx, args) => {
     requireRole(ctx.member, 'manager')
     const job = await getOwned(ctx, 'jobs', args.jobId)
-    if (!job.repeat || job.repeat.stoppedAt !== undefined) return null
-    await ctx.db.patch('jobs', job._id, {
-      repeat: { ...job.repeat, stoppedAt: Date.now() },
+    const last = await requireLastInSeries(ctx, job)
+    if (!last.repeat || last.repeat.stoppedAt !== undefined) return null
+    await ctx.db.patch('jobs', last._id, {
+      repeat: { ...last.repeat, stoppedAt: Date.now() },
       nextRepeatOn: undefined,
     })
     await logActivity(ctx, {
