@@ -5,10 +5,39 @@ import { DiscardSheet } from '#/components/discard-sheet'
 import { useUnsaved } from '#/hooks/use-unsaved'
 import { holdReload } from '#/lib/reload-hold'
 
+// Above zero while something leaves that the person already agreed to: every
+// guard stands down for it, so one way out never asks twice.
+let agreed = 0
+
+/** The router asks its blockers within microtasks, so by the next task the guards can be back on. */
+async function leaveAgreed(leave: () => unknown) {
+  agreed += 1
+  try {
+    await leave()
+  } finally {
+    setTimeout(() => (agreed -= 1))
+  }
+}
+
+// The questions of the page guards that have something unsaved.
+const questions = new Set<() => Promise<boolean>>()
+
+/**
+ * For a way out that changes something before it navigates (switching the
+ * business): asks the page's guard first, and runs `leave` only once nothing
+ * unsaved is in the way. The guards stand down while it runs, and are back on
+ * if it fails.
+ */
+export async function askThenLeave(leave: () => unknown) {
+  for (const ask of questions) if (!(await ask())) return
+  await leaveAgreed(leave)
+}
+
 /**
  * Guards a sheet that holds a form. The form reports whether it has unsaved
  * changes through `setDirty`; the sheet closes through `close`, which asks
- * first when there are some. Render `prompt` next to the sheet.
+ * first when there are some, and so does leaving the page under it (Back, a
+ * link) or closing the tab. Render `prompt` next to the sheet.
  *
  *   <Sheet open={open} onOpenChange={(next) => next ? setOpen(true) : guard.close(() => setOpen(false))}>
  *     <Form onDirtyChange={guard.setDirty} onDone={() => setOpen(false)} />
@@ -34,9 +63,11 @@ export function useSheetGuard() {
     if (dirty.current) setPending(() => done)
     else done()
   }, [])
+  const isDirty = useCallback(() => dirty.current, [])
   const prompt = (
-    <DiscardSheet
-      open={pending !== null}
+    <SheetQuestion
+      isDirty={isDirty}
+      closing={pending !== null}
       onKeep={() => setPending(null)}
       onDiscard={() => {
         setDirty(false)
@@ -46,6 +77,43 @@ export function useSheetGuard() {
     />
   )
   return { setDirty, close, prompt }
+}
+
+/** A sheet guard's one question, whether the sheet closes or the page under it goes. */
+function SheetQuestion({
+  isDirty,
+  closing,
+  onKeep,
+  onDiscard,
+}: {
+  isDirty: () => boolean
+  closing: boolean
+  onKeep: () => void
+  onDiscard: () => void
+}) {
+  const blocker = useBlocker({
+    shouldBlockFn: useCallback(
+      // The sheet stays through a change of the search alone (a filter).
+      ({ current, next }) =>
+        isDirty() && agreed === 0 && next.pathname !== current.pathname,
+      [isDirty],
+    ),
+    enableBeforeUnload: isDirty,
+    withResolver: true,
+  })
+  return (
+    <DiscardSheet
+      open={closing || blocker.status === 'blocked'}
+      onKeep={() => {
+        onKeep()
+        blocker.reset?.()
+      }}
+      onDiscard={() => {
+        onDiscard()
+        void leaveAgreed(() => blocker.proceed?.())
+      }}
+    />
+  )
 }
 
 /**
@@ -65,7 +133,10 @@ export function usePageGuard(
   useUnsaved(dirty)
   const released = useRef(false)
   const blocker = useBlocker({
-    shouldBlockFn: useCallback(() => dirty && !released.current, [dirty]),
+    shouldBlockFn: useCallback(
+      () => dirty && !released.current && agreed === 0,
+      [dirty],
+    ),
     enableBeforeUnload: dirty,
     withResolver: true,
   })
@@ -77,11 +148,29 @@ export function usePageGuard(
       released.current = false
     }
   }, [])
+  // Set while `askThenLeave` waits for the answer.
+  const [asked, setAsked] = useState<((go: boolean) => void) | null>(null)
+  useEffect(() => {
+    if (!dirty) return
+    const ask = () => new Promise<boolean>((resolve) => setAsked(() => resolve))
+    questions.add(ask)
+    return () => void questions.delete(ask)
+  }, [dirty])
+  const answer = (go: boolean) => {
+    asked?.(go)
+    setAsked(null)
+  }
   const prompt = (
     <DiscardSheet
-      open={blocker.status === 'blocked'}
-      onKeep={() => blocker.reset?.()}
-      onDiscard={() => blocker.proceed?.()}
+      open={asked !== null || blocker.status === 'blocked'}
+      onKeep={() => {
+        answer(false)
+        blocker.reset?.()
+      }}
+      onDiscard={() => {
+        answer(true)
+        void leaveAgreed(() => blocker.proceed?.())
+      }}
       {...words}
     />
   )
