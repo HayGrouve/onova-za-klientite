@@ -387,10 +387,8 @@ export function BusinessSwitcher() {
   }
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger
-        aria-label={m.business_switch()}
-        className="group/switch -ml-2 flex min-h-11 min-w-0 items-center gap-2 rounded-xl px-2 text-left text-sm font-medium transition-colors outline-none hover:bg-foreground/5 focus-visible:ring-3 focus-visible:ring-ring/50 aria-expanded:bg-foreground/5 lg:ml-0"
-      >
+      <DropdownMenuTrigger className="group/switch -ml-2 flex min-h-11 min-w-0 items-center gap-2 rounded-xl px-2 text-left text-sm font-medium transition-colors outline-none hover:bg-foreground/5 focus-visible:ring-3 focus-visible:ring-ring/50 aria-expanded:bg-foreground/5 lg:ml-0">
+        <span className="sr-only">{`${m.business_switch()}: `}</span>
         <BusinessMark />
         <span className="min-w-0 flex-1 truncate" translate="no">
           {business.name}
@@ -428,7 +426,7 @@ function AccountMenu({ wide = false }: { wide?: boolean }) {
   const clerk = useClerk()
   const removePush = useMutation(api.push.unsubscribe)
   const avatar = (
-    <Avatar className="ring-2 ring-background">
+    <Avatar aria-hidden className="ring-2 ring-background">
       {user.imageUrl && <AvatarImage src={user.imageUrl} alt="" />}
       <AvatarFallback>
         {initials(user.name || user.email || '?')}
@@ -439,10 +437,8 @@ function AccountMenu({ wide = false }: { wide?: boolean }) {
   return (
     <DropdownMenu>
       {wide ? (
-        <DropdownMenuTrigger
-          aria-label={m.account_menu()}
-          className="mt-2 flex min-h-12 w-full items-center gap-3 rounded-lg px-2 text-left transition-colors outline-none hover:bg-foreground/5 focus-visible:ring-3 focus-visible:ring-ring/50 aria-expanded:bg-foreground/5"
-        >
+        <DropdownMenuTrigger className="mt-2 flex min-h-12 w-full items-center gap-3 rounded-lg px-2 text-left transition-colors outline-none hover:bg-foreground/5 focus-visible:ring-3 focus-visible:ring-ring/50 aria-expanded:bg-foreground/5">
+          <span className="sr-only">{`${m.account_menu()}: `}</span>
           {avatar}
           <span className="flex min-w-0 flex-1 flex-col">
             <span className="truncate text-sm font-medium" translate="no">
@@ -461,10 +457,8 @@ function AccountMenu({ wide = false }: { wide?: boolean }) {
         </DropdownMenuTrigger>
       ) : (
         <Tip label={m.account_menu()}>
-          <DropdownMenuTrigger
-            aria-label={m.account_menu()}
-            className="flex size-11 items-center justify-center rounded-full transition-transform outline-none focus-visible:ring-3 focus-visible:ring-ring/50 active:scale-95"
-          >
+          <DropdownMenuTrigger className="flex size-11 items-center justify-center rounded-full transition-transform outline-none focus-visible:ring-3 focus-visible:ring-ring/50 active:scale-95">
+            <span className="sr-only">{m.account_menu()}</span>
             {avatar}
           </DropdownMenuTrigger>
         </Tip>
