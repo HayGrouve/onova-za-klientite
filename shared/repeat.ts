@@ -5,9 +5,11 @@
 import {
   addDays,
   addMonths,
+  clockInSofia,
   dateInSofia,
   daysBetween,
   daysInMonth,
+  sofiaTimeToUtc,
 } from './dates'
 
 export type RepeatUnit = 'week' | 'month'
@@ -107,6 +109,29 @@ export function pickJobDate<
     .at(0)
   if (last) return { date: dateInSofia(last.start), appointment: last }
   return job.dueDate ? { date: job.dueDate } : null
+}
+
+/**
+ * When a visit is on when it repeats on `date`: the same Sofia clock time, over
+ * the same number of days. The end is read off the clock too, not added as a
+ * length, because a day of a clock change has 23 or 25 hours (D141).
+ */
+export function repeatVisit(
+  visit: { start: number; end?: number; allDay: boolean },
+  date: string,
+) {
+  const at = (day: string, ms: number) => {
+    const { hour, minute } = clockInSofia(ms)
+    return sofiaTimeToUtc(day, hour, minute)
+  }
+  const start = visit.allDay
+    ? sofiaTimeToUtc(date, 0, 0)
+    : at(date, visit.start)
+  if (visit.end === undefined) return { start, end: undefined }
+  const days = daysBetween(dateInSofia(visit.start), dateInSofia(visit.end))
+  const end = at(addDays(date, days), visit.end)
+  // A start in the hour that spring skips moves on by one, maybe past the end.
+  return { start, end: end > start ? end : start + (visit.end - visit.start) }
 }
 
 /**
