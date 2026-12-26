@@ -173,7 +173,7 @@ function AgendaRow({
         params={{ jobId: job._id }}
         className="relative flex items-center gap-4 pressable py-3 pr-4 pl-4"
       >
-        <span className="w-14 shrink-0 text-sm font-semibold tabular-nums">
+        <span className="w-18 shrink-0 text-sm font-semibold tabular-nums">
           {formatVisitTime(item, day, today, true)}
         </span>
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
