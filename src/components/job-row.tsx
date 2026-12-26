@@ -13,7 +13,7 @@ import { ListExtras } from '#/components/list-extras'
 import { StageBadge } from '#/components/stage-badge'
 import { useViewer } from '#/hooks/use-viewer'
 import { markJobTitle } from '#/lib/morph'
-import { formatDay, formatDayShort } from '#/i18n/dates'
+import { formatDay, formatMoment, formatVisitTime } from '#/i18n/dates'
 import { m } from '#/paraglide/messages.js'
 import { dateInSofia } from '../../shared/dates'
 import { formatMoney } from '../../shared/money'
@@ -22,24 +22,6 @@ import { isJobLate } from '../../shared/stages'
 export type JobRowData = FunctionReturnType<
   typeof api.jobs.list
 >['jobs'][number]
-
-const TIME = new Intl.DateTimeFormat('bg-BG', {
-  hour: 'numeric',
-  minute: '2-digit',
-  timeZone: 'Europe/Sofia',
-})
-
-/** `short` is for a narrow table cell: the short day form, never a long date. */
-export function formatMoment(
-  ms: number,
-  allDay: boolean,
-  today: string,
-  short = false,
-) {
-  const date = dateInSofia(ms)
-  const day = short ? formatDayShort(date, today) : formatDay(date, today)
-  return allDay ? day : `${day}, ${TIME.format(ms)}`
-}
 
 /**
  * What a row leads with when its list has a reason for showing the job. Left
@@ -95,14 +77,8 @@ function timingsOf(
 
   switch (lead?.kind) {
     case 'appointment': {
-      // On today's date the day is known, so the time stands alone.
       const { start, allDay, label } = lead
-      const when =
-        dateInSofia(start) !== today
-          ? formatMoment(start, allDay, today)
-          : allDay
-            ? m.all_day()
-            : TIME.format(start)
+      const when = formatVisitTime({ start, allDay }, today, today)
       return {
         first: {
           icon: CalendarBlankIcon,

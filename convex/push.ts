@@ -7,7 +7,7 @@ import { internalMutation, internalQuery } from './_generated/server'
 import { businessMutation, businessQuery, userMutation } from './lib/auth'
 import { fail } from './lib/errors'
 import { spend } from './lib/rateLimit'
-import { collectDueSummaries, syncSummaryTimes } from './lib/summary'
+import { dueSummaries, syncSummaryTimes, takeSummary } from './lib/summary'
 
 // Web Push fan-out (ADR 0011, D12): the cron finds who is due, the pool sends.
 const pool = new Workpool(components.pushPool, {
@@ -147,24 +147,41 @@ export const setNotify = businessMutation({
   },
 })
 
-/** The cron: every 15 minutes, send the morning summaries that are due. */
+/**
+ * The cron: every 15 minutes, find the morning summaries that are due. Each is
+ * a mutation of its own, so one that fails or reads a lot leaves the others be.
+ */
 export const runDueSummaries = internalMutation({
   args: {},
   returns: v.null(),
   handler: async (ctx) => {
-    const messages = await collectDueSummaries(ctx, Date.now())
-    for (const { userId, ...text } of messages) {
-      // One action per device: a retry then repeats only the device that failed.
-      const devices = await ctx.db
-        .query('pushSubscriptions')
-        .withIndex('by_user', (q) => q.eq('userId', userId))
-        .take(MAX_SUBSCRIPTIONS_PER_USER * 2)
-      for (const device of devices) {
-        await pool.enqueueAction(ctx, internal.pushNode.send, {
-          subscriptionId: device._id,
-          ...text,
-        })
-      }
+    for (const membershipId of await dueSummaries(ctx, Date.now())) {
+      await ctx.scheduler.runAfter(0, internal.push.sendSummary, {
+        membershipId,
+      })
+    }
+    return null
+  },
+})
+
+/** Sends one member's morning summary, if it is still due. */
+export const sendSummary = internalMutation({
+  args: { membershipId: v.id('memberships') },
+  returns: v.null(),
+  handler: async (ctx, { membershipId }) => {
+    const message = await takeSummary(ctx, membershipId, Date.now())
+    if (!message) return null
+    const { userId, ...text } = message
+    // One action per device: a retry then repeats only the device that failed.
+    const devices = await ctx.db
+      .query('pushSubscriptions')
+      .withIndex('by_user', (q) => q.eq('userId', userId))
+      .take(MAX_SUBSCRIPTIONS_PER_USER * 2)
+    for (const device of devices) {
+      await pool.enqueueAction(ctx, internal.pushNode.send, {
+        subscriptionId: device._id,
+        ...text,
+      })
     }
     return null
   },

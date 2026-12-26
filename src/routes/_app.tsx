@@ -21,6 +21,8 @@ import { CenteredMessage } from '#/components/centered-message'
 import { StartPage } from '#/components/start-page'
 import { PushKeeper } from '#/components/push-keeper'
 import { Button } from '#/components/ui/button'
+import { Spinner } from '#/components/ui/spinner'
+import { useReloadToNewest } from '#/hooks/use-reload-to-newest'
 import { ViewerProvider } from '#/hooks/use-viewer'
 import { errorCode } from '#/lib/errors'
 import { wipeSnapshots } from '#/lib/offline-store'
@@ -28,13 +30,20 @@ import { signInReturnUrl } from '#/lib/safe-redirect'
 import { removeStartText } from '#/lib/start-text'
 import { m } from '#/paraglide/messages.js'
 
-export const Route = createFileRoute('/_app')({ component: SignedInLayout })
+export const Route = createFileRoute('/_app')({
+  component: SignedInLayout,
+  // An error of the shell itself goes up to the root's error screen; one of a
+  // page is shown in the shell (`defaultErrorComponent`).
+  errorComponent: false,
+})
 
 function ProfileError() {
+  const { loading, reloadToNewest } = useReloadToNewest()
   return (
     <CenteredMessage role="alert">
       <p>{m.error_profile()}</p>
-      <Button size="xl" onClick={() => window.location.reload()}>
+      <Button size="xl" disabled={loading} onClick={reloadToNewest}>
+        {loading && <Spinner data-icon="inline-start" />}
         {m.error_retry()}
       </Button>
     </CenteredMessage>

@@ -13,7 +13,7 @@ import { JobRow } from '#/components/job-row'
 import type { JobRowData } from '#/components/job-row'
 import { ListSection } from '#/components/list-section'
 import { ReminderRow } from '#/components/reminders/reminder-row'
-import { formatDay } from '#/i18n/dates'
+import { formatDay, formatMoment } from '#/i18n/dates'
 import { markJobTitle } from '#/lib/morph'
 import { m } from '#/paraglide/messages.js'
 import { dateInSofia } from '../../../shared/dates'
@@ -94,7 +94,7 @@ export function NowBlock({ entry, today }: { entry: Entry; today: string }) {
           )}
         >
           <ReasonIcon aria-hidden className="size-4 shrink-0" weight="bold" />
-          <span className="min-w-0">{reason.text}</span>
+          <span className="min-w-0 first-letter:uppercase">{reason.text}</span>
           {reason.label && (
             <span className="min-w-0 truncate font-normal text-muted-foreground">
               {reason.label}
@@ -138,7 +138,7 @@ function reasonOf(
     const { visit } = entry
     const onToday = dateInSofia(visit.start) === today
     const text = !onToday
-      ? formatDay(dateInSofia(visit.start), today)
+      ? formatMoment(visit.start, visit.allDay, today)
       : visit.allDay
         ? m.today_now_all_day()
         : m.today_now_at({ time: TIME.format(visit.start) })
