@@ -125,6 +125,18 @@ describe('useFocusOnNavigation', () => {
     focusing.mockRestore()
   })
 
+  it('is announced again when the page before had the focus', async () => {
+    await go('/list')
+    expect(focused()).toBe('MAIN')
+    const onFocus = vi.fn()
+    document.querySelector('main')!.addEventListener('focus', onFocus)
+    await go('/')
+    expect(onFocus).toHaveBeenCalledOnce()
+    expect(focused()).toBe('MAIN')
+    await go('/?tab=done')
+    expect(onFocus).toHaveBeenCalledOnce()
+  })
+
   it('waits for the heading of a page that is still loading', async () => {
     focus('row')
     await go('/loading')

@@ -26,11 +26,10 @@ function whenTitled(ready: () => void): () => void {
   return stop
 }
 
-/** Whether the page, or a dialog or menu over it, has the focus already. */
+/** Whether something in the page, or a dialog or menu over it, has the focus already. */
 function isTaken(focused: Element | null) {
-  return (
-    document.querySelector('main')?.contains(focused) || inOpenLayer(focused)
-  )
+  const main = document.querySelector('main')
+  return (focused !== main && main?.contains(focused)) || inOpenLayer(focused)
 }
 
 /**
@@ -58,8 +57,12 @@ export function useFocusOnNavigation() {
           const now = document.activeElement
           const moved = now !== before && now !== document.body
           if (moved || isTaken(now)) return
+          const main = document.querySelector('main')
+          // Still there from the page before (Back after a row): focusing it
+          // again would be no event, and nothing would be announced.
+          if (now === main) main?.blur()
           // The router has put the scroll where it belongs.
-          document.querySelector('main')?.focus({ preventScroll: true })
+          main?.focus({ preventScroll: true })
         })
       },
     )
