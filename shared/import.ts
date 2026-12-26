@@ -4,7 +4,7 @@
 // and papaparse) are loaded only when a file is chosen.
 
 import { formatPhone, normalizePhone } from './phone'
-import { transliterate } from './search'
+import { plateFold, transliterate } from './search'
 
 /** Rows the server takes in one `import.clients` call. */
 export const IMPORT_BATCH = 100
@@ -164,10 +164,12 @@ export async function parseCsv(bytes: Uint8Array): Promise<Table> {
 
 // ------------------------------------------------------------------ columns
 
-/** Lower case, letters and digits only, one space between words. */
+/** Lower case, letters and digits only, one space between words: "Телефон1" → "телефон 1". */
 function foldHeader(header: string): string {
   return header
     .toLowerCase()
+    .replace(/№/g, ' номер ')
+    .replace(/(\p{L})(?=\d)/gu, '$1 ')
     .split(/[^\p{L}\p{N}]+/u)
     .filter(Boolean)
     .join(' ')
@@ -192,6 +194,9 @@ const SYNONYMS: Array<[ColumnTarget, string[]]> = [
       'фирма',
       'име на фирма',
       'име на фирмата',
+      'наименование на фирма',
+      'наименование на фирмата',
+      'дружество',
       'компания',
       'организация',
       'company',
@@ -204,10 +209,24 @@ const SYNONYMS: Array<[ColumnTarget, string[]]> = [
     'phone',
     [
       'телефон',
+      'телефони',
+      'телефонен номер',
+      'телефонни номера',
+      'номер на телефон',
+      'служебен телефон',
+      'домашен телефон',
+      'личен телефон',
+      'контактен телефон',
+      'контактен номер',
+      'стационарен телефон',
       'тел',
+      'тлф',
+      'моб',
       'мобилен',
       'мобилен телефон',
       'мобилен номер',
+      'мобилни номера',
+      'мобилни телефони',
       'гсм',
       'gsm',
       'phone',
@@ -216,6 +235,8 @@ const SYNONYMS: Array<[ColumnTarget, string[]]> = [
       'cell',
       'cellphone',
       'telephone',
+      'contact number',
+      'contact phone',
     ],
   ],
   [
@@ -224,7 +245,10 @@ const SYNONYMS: Array<[ColumnTarget, string[]]> = [
       'имейл',
       'емейл',
       'е мейл',
+      'е майл',
+      'емайл',
       'имеил',
+      'електронна поща',
       'email',
       'e mail',
       'mail',
@@ -255,9 +279,13 @@ const SYNONYMS: Array<[ColumnTarget, string[]]> = [
       'име',
       'имена',
       'три имена',
+      'трите имена',
+      'наименование',
       'собствено име',
       'първо име',
       'клиент',
+      'клиенти',
+      'контрагент',
       'контакт',
       'name',
       'first name',
@@ -271,14 +299,25 @@ const SYNONYMS: Array<[ColumnTarget, string[]]> = [
   ],
 ]
 
+/**
+ * A header as it sounds and as it looks: one typed in Latin ("Telefon"), or
+ * with a Latin letter left in it ("E-мейл", "Hаименование"), is still known.
+ */
+const headerFolds = [transliterate, plateFold]
+
+// "Клиент №", "Контрагент ЕИК": what a client or company is known by elsewhere, not the name.
+const CODE = /(?:^| )(?:номер|код|еик|булстат|егн|ддс|id|code|number)(?: |$)/
+
 function targetOf(header: string): ColumnTarget {
   const folded = foldHeader(header)
+  // "Фирма / ЕИК" holds both, so the name is there.
+  const isCode = CODE.test(folded) && !/[/,(]/.test(header)
   for (const [target, words] of SYNONYMS) {
-    if (
-      words.some((word) => folded === word || folded.startsWith(`${word} `))
-    ) {
-      return target
-    }
+    if (isCode && (target === 'name' || target === 'company')) continue
+    const known = headerFolds.some((fold) =>
+      words.some((word) => `${fold(folded)} `.startsWith(`${fold(word)} `)),
+    )
+    if (known) return target
   }
   return 'extra'
 }
@@ -325,12 +364,41 @@ function clamp(text: string, max: number): string {
   return text.length > max ? text.slice(0, max).trim() : text
 }
 
-/** "0888 123 456, 0889 654 321" or "0888 123 456 / 0889 …" → separate numbers. */
+/** Most groups of digits one phone is typed in: "0 888 12 34 56" has five. */
+const MAX_GROUPS = 10
+
+/**
+ * Numbers with only a slash, a space or a dash between them, which also stand
+ * inside one: "0888 123 456 0899/111222" → each whole number. Only when every
+ * digit belongs to one, or else a typo would be cut into phones nobody has.
+ */
+function splitJoined(text: string): string[] | null {
+  if (!/^[\d\s+()./|\\-]+$/.test(text)) return null
+  const groups = text.match(/\+?\d+/g) ?? []
+  const found: string[] = []
+  let at = 0
+  while (at < groups.length) {
+    if (!/^(?:\+|0|\d{9})/.test(groups[at])) return null
+    let end = Math.min(groups.length, at + MAX_GROUPS)
+    const next = groups.findIndex((group, i) => i > at && group[0] === '+')
+    if (next !== -1) end = Math.min(end, next)
+    while (end > at && !normalizePhone(groups.slice(at, end).join(' '))) end--
+    if (end === at) return null
+    found.push(groups.slice(at, end).join(' '))
+    at = end
+  }
+  return found
+}
+
+/** "0888 123 456, 0889 654 321" or "0888123456/0889654321" → separate numbers. */
 function splitPhones(cell: string): string[] {
   return cell
-    .split(/\s*[,;\n\r]+\s*|\s+\/\s+|\s+(?:или|and|or)\s+/iu)
+    .split(/\s*[,;\n\r]+\s*|\s+\/\s+|\s+(?:или|и|and|or)\s+/iu)
     .map((part) => part.trim())
     .filter(Boolean)
+    .flatMap((part) =>
+      normalizePhone(part) ? [part] : (splitJoined(part) ?? [part]),
+    )
 }
 
 /**

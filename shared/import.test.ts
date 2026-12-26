@@ -182,6 +182,88 @@ describe('detectTargets', () => {
     expect(detect('Тел.', 'Забележка')).toEqual(['phone', 'note'])
   })
 
+  it.each([
+    'Телефонен номер',
+    'Телефони',
+    'Телефонни номера',
+    'Телефон1',
+    'Телефон 1',
+    'Телефон за връзка',
+    'Тел. №',
+    'Тел./Факс',
+    'Моб.',
+    'Моб. тел.',
+    'Мобилни номера',
+    'GSM',
+    'ГСМ 2',
+    'Служебен телефон',
+    'Номер на телефон',
+    'Telefon',
+    'Phone number',
+    'Contact number',
+  ])('%s is a phone', (header) => {
+    expect(detect(header)).toEqual(['phone'])
+  })
+
+  it.each([
+    'Наименование',
+    // With a Latin H, typed before the keyboard was switched.
+    'Hаименование',
+    'Контрагент',
+    'Клиент',
+    'Клиенти',
+    'Име и фамилия',
+    'Трите имена',
+    'Klient',
+  ])('%s is a name', (header) => {
+    expect(detect(header)).toEqual(['name'])
+  })
+
+  // The first letter of the first one is Latin, of the second Cyrillic.
+  it.each(['E-мейл', 'Е-мейл', 'E-майл', 'Емайл', 'Електронна поща'])(
+    '%s is an e-mail',
+    (header) => {
+      expect(detect(header)).toEqual(['email'])
+    },
+  )
+
+  it('knows a company by its longer names', () => {
+    expect(detect('Наименование на фирмата', 'Контрагент')).toEqual([
+      'company',
+      'name',
+    ])
+  })
+
+  it.each([
+    'ЕИК',
+    'Булстат',
+    'ДДС номер',
+    'Лице за контакт',
+    'Факс',
+    'Номер',
+    '№',
+    'Код',
+    'Модел телефон',
+    'Телефонен оператор',
+    'Клиентски номер',
+    'Дата',
+    'Наем',
+  ])('%s stays a column of its own', (header) => {
+    expect(detect(header)).toEqual(['extra'])
+  })
+
+  it('a code of the client does not take the place of the name', () => {
+    expect(detect('Клиент №', 'Клиент')).toEqual(['extra', 'name'])
+    expect(detect('Контрагент код', 'Контрагент ЕИК', 'Контрагент')).toEqual([
+      'extra',
+      'extra',
+      'name',
+    ])
+    expect(detect('Фирма ЕИК', 'Фирма')).toEqual(['extra', 'company'])
+    // Both in one column: the name is in it.
+    expect(detect('Фирма / ЕИК')).toEqual(['company'])
+  })
+
   it('leaves unknown columns as extra fields', () => {
     expect(detect('Име', 'Препоръчан от', 'Град')).toEqual([
       'name',
@@ -228,6 +310,71 @@ describe('mapRows', () => {
       ['phone', 'phone'],
     )
     expect(row.phones).toEqual(['+359888123456', '+359889654321'])
+  })
+
+  const phonesOf = (cell: string) =>
+    mapRows(makeTable(['Тел'], [cell]), ['phone'])[0]
+
+  it.each([
+    '0888123456/0899111222',
+    '0888123456 / 0899111222',
+    '0888123456 0899111222',
+    '0888 123 456; 0899 111 222',
+    '0888 123 456 0899 111 222',
+    '0888/123456 0899/111222',
+    '0888-123-456/0899-111-222',
+    '0888123456-0899111222',
+    '0888123456 и 0899111222',
+    '+359888123456 +359899111222',
+    '0888 123 456 +359 899 111 222',
+    '00359888123456/0899111222',
+    '888123456 899111222',
+  ])('reads both phones of "%s"', (cell) => {
+    const row = phonesOf(cell)
+    expect(row.phones).toEqual(['+359888123456', '+359899111222'])
+    expect(row.note).toBe('')
+  })
+
+  it.each([
+    '0888 123 456',
+    '0888/123 456',
+    '0888-12-34-56',
+    '0 888 123 456',
+    '+359 88 812 3456',
+    '(0888) 123 456',
+    '08 88 12 34 56',
+  ])('reads "%s" as one phone', (cell) => {
+    const row = phonesOf(cell)
+    expect(row.phones).toEqual(['+359888123456'])
+    expect(row.note).toBe('')
+  })
+
+  it('reads three in one cell, a landline among them', () => {
+    expect(phonesOf('02 987 65 43 0888 123 456/0899111222').phones).toEqual([
+      '+35929876543',
+      '+359888123456',
+      '+359899111222',
+    ])
+  })
+
+  it('keeps the whole cell in the note when not all of it is phones', () => {
+    for (const cell of [
+      '0888123456/089911122',
+      '0888123456 12',
+      '0888123456/7',
+      '0888 123 4567',
+    ]) {
+      const row = phonesOf(cell)
+      expect(row.phones, cell).toEqual([])
+      expect(row.note, cell).toBe(`Тел: ${cell}`)
+    }
+  })
+
+  it('takes five phones of a client from joined cells, the rest as a note', () => {
+    const cell = Array.from({ length: 6 }, (_, i) => `088812345${i}`).join('/')
+    const row = phonesOf(cell)
+    expect(row.phones).toHaveLength(5)
+    expect(row.note).toBe('Тел: 0888123455')
   })
 
   it('reads a phone Excel stored as a number', () => {
