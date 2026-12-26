@@ -353,130 +353,96 @@ function findPaid(text: string): { cents: number | null; rest: string } | null {
   return null
 }
 
-// Holds an unpaid phrase's place in its part, so that nothing reads "платено" in it.
-const HELD = '\uE000'
-const DEPOSIT = String.raw`${DEPOSIT_WORD}(?:\s*:?\s*${MONEY})?`
+// An amount right after the phrase, and not a date or a length of time: "20.10", "2 месеца".
+const AMOUNT_NEXT = String.raw`(?:\s*:?\s*(?!\d{1,2}[./:]\d|\d{1,2}(?:-\S+)?\s+(?:ден|дни|седмиц|месец|${MONTH_NAMES}))${MONEY}(?=\s|$))`
+// An unpaid phrase, with the deposit it speaks of: "капаро 20 не е платено", "не е платено
+// капаро". In "капаро 1000 не е платено 2400" the deposit has its own amount, and was paid.
 const UNPAID_PHRASE = new RegExp(
-  String.raw`(?:^|\s)(${UNPAID})(?=[.!\s]|$)[.!]*`,
-  'i',
+  [
+    String.raw`${DEPOSIT_WORD}\s+${UNPAID}${AMOUNT_NEXT}?`,
+    String.raw`(?:${DEPOSIT_WORD}\s*:?\s*${MONEY}|(?<=^\s*)${MONEY}\s*${DEPOSIT_WORD})\s+${UNPAID}(?!${AMOUNT_NEXT})`,
+    String.raw`${UNPAID}\s+(?:${DEPOSIT_WORD}(?:\s*:?\s*${MONEY})?|${MONEY}\s*${DEPOSIT_WORD}(?!\s*:?\s*\d))`,
+    UNPAID,
+  ]
+    .map((phrase) => String.raw`(?<=^|\s)${phrase}(?=[.!]*(?:\s|$))[.!]*`)
+    .join('|'),
+  'gi',
 )
-const DEPOSIT_BEFORE = new RegExp(
-  String.raw`(?:^${MONEY}\s*${DEPOSIT_WORD}|(?:^|\s)${DEPOSIT})$`,
-  'i',
-)
-const BARE_DEPOSIT_BEFORE = new RegExp(`(?:^|\\s)${DEPOSIT_WORD}$`, 'i')
-const DEPOSIT_AFTER = new RegExp(
-  String.raw`^(?:${DEPOSIT}|${MONEY}\s*${DEPOSIT_WORD}(?!\s*:?\s*\d))(?=\s|$)`,
-  'i',
-)
-const AMOUNT_BEFORE = new RegExp(String.raw`(?:^|\s)${MONEY}$`, 'i')
-const NOT_AN_AMOUNT_AFTER = new RegExp(
-  String.raw`(?:\d|(?:^|\s)(?:${PAID_WORD}|${CASH})\s*:?)$`,
-  'i',
-)
-const AMOUNT_AFTER = new RegExp(String.raw`^:?\s*${MONEY}(?=\s|$)`, 'i')
-const PAYMENT_NEXT = new RegExp(
-  String.raw`^(?:${DEPOSIT_WORD}|${PAID_WORD}|${CASH})(?=\s|$)`,
-  'i',
-)
-// What a phrase belongs to, and can't be taken from: "частта не е платено", "ако не е платено".
-const OWN_SUBJECT =
-  /(?:т[оае]|[ъя]т|(?:^|\s)(?:ако|дали|че|всичко|нищо|частично))$/i
+const ENDS_WITH_MONEY = new RegExp(`${MONEY}$`, 'i')
+const NOT_PAID_WITHIN = new RegExp(`(?:^|\\s)${NOT_PAID}`, 'i')
+// The places of an unpaid phrase and of an amount in a part of the line, until it is known
+// whether they stay in the title. No keyboard types these.
+const PHRASE = '\uE000'
+const AMOUNT = '\uE001'
 
-const NOT_PAID_START = new RegExp(`^${NOT_PAID}`, 'i')
+/** Whether the title reads whole without a phrase that ends it, after these words. */
+function readsWithout(phrase: string, before: string) {
+  // An unpaid deposit's amount, and "ще бъде платено", are told by nothing else.
+  if (/\d/.test(phrase) || !NOT_PAID_WITHIN.test(phrase)) return false
+  if (!before || before.endsWith(AMOUNT)) return true
+  if (ENDS_WITH_MONEY.test(before)) return false
+  // "клиентът не е платил" says who, and "частта не е платено" what; "ремонт не е платено"
+  // is only about the money.
+  return (
+    /платено/i.test(phrase) &&
+    !/(?:т[оае]|[ъя]т|(?:^|\s)(?:ако|дали|че|всичко|нищо|частично))$/i.test(
+      before,
+    )
+  )
+}
 
-/** A phrase that says money isn't received, taken out of its part of the line. */
-type Unpaid = {
-  /** The part, with HELD where the phrase was. */
-  part: string
-  /** The phrase with the amount next to it, as typed. */
+/** An amount in the line, which may be the price. */
+type Amount = {
+  cents: number
   typed: string
-  /** The words alone, for when that amount is the price. */
-  words: string
-  /** The amount next to it, unless it is a deposit's. */
-  cents: number | null
-  /** The title reads whole without the phrase, if nothing comes after it. */
-  removable: boolean
+  /** The part of the title it goes back to when it isn't. */
+  at: number
+  /** "title": after other words. "owed": next to "не е платено". */
+  place: 'alone' | 'title' | 'owed'
+  /** A number that can't be a price: "ет. 3", or a year. */
+  label: boolean
 }
 
-function takeUnpaid(part: string, today: string): Unpaid | null {
-  const match = UNPAID_PHRASE.exec(part)
-  if (!match) return null
-  const words = match[1]
-  let before = part.slice(0, match.index).trim()
-  let after = part.slice(match.index + match[0].length).trim()
-  // Said twice in one part: too much to read, so all of it is for the title.
-  if (UNPAID_PHRASE.test(after)) {
-    return {
-      part: HELD,
-      typed: part,
-      words: part,
-      cents: null,
-      removable: false,
-    }
-  }
-  const take = (found: RegExpExecArray | null, side: 'before' | 'after') => {
-    if (!found) return ''
-    if (side === 'before') before = before.slice(0, found.index).trim()
-    else after = after.slice(found[0].length).trim()
-    return found[0].trim()
-  }
-
-  let typed = words
-  let cents: number | null = null
-  let subject = ''
-  const depositAfter = take(DEPOSIT_AFTER.exec(after), 'after')
-  const amountAfter = AMOUNT_AFTER.exec(after)
-  const next = after.slice(amountAfter?.[0].length).trim()
-  if (depositAfter) {
-    typed = `${words} ${depositAfter}`
-    subject = before
-  } else if (
-    amountAfter &&
-    !parseDate(after, today) &&
-    // "не е платено 2 месеца" has no amount.
-    (!next || PAYMENT_NEXT.test(next) || parseDate(next, today))
-  ) {
-    typed = `${words} ${take(amountAfter, 'after')}`
-    // "капаро 1000 не е платено 2400": that deposit has its own amount, and is received.
-    const bareDeposit = take(BARE_DEPOSIT_BEFORE.exec(before), 'before')
-    if (bareDeposit) typed = `${bareDeposit} ${typed}`
-    else cents = money(amountAfter[1])
-    subject = before
-  } else {
-    const depositBefore = take(DEPOSIT_BEFORE.exec(before), 'before')
-    // "платено 40 не е платено" and "12 60 неплатено": the 40 is what was paid, and two
-    // numbers in a row are nobody's amount.
-    const found = depositBefore ? null : AMOUNT_BEFORE.exec(before)
-    const amountBefore =
-      found && !NOT_AN_AMOUNT_AFTER.test(before.slice(0, found.index))
-        ? found
-        : null
-    const taken = depositBefore || take(amountBefore, 'before')
-    typed = `${taken} ${words}`.trim()
-    if (amountBefore) cents = money(amountBefore[1])
-    else subject = before
-  }
-  return {
-    part: `${before} ${HELD} ${after}`.trim(),
-    typed,
-    // An unpaid deposit with no amount goes whole: "Без капаро" already says it.
-    words: cents === null && !/\d/.test(typed) ? typed : words,
-    cents,
-    removable:
-      NOT_PAID_START.test(words) &&
-      // "клиентът не е платил" says who; "ремонт не е платено" is only about the money.
-      (!subject || (/платено/i.test(words) && !OWN_SUBJECT.test(subject))),
-  }
+/**
+ * The first amount is the price. A bare number at the end of the title gives
+ * way to a larger amount alone ("шкаф 60, 250"), and what is owed counts only
+ * when nothing was received: after "капаро 1000" it is what remains.
+ */
+function pickPrice(amounts: Amount[], received: boolean) {
+  const known = amounts.filter(({ place }) => place !== 'owed' || !received)
+  const first = known.find(({ place }) => place !== 'owed') ?? known.at(0)
+  if (first?.place !== 'title' || !/\d$/.test(first.typed)) return first
+  const larger = known.find(
+    ({ place, cents }) =>
+      place !== 'title' && (first.label || cents > first.cents),
+  )
+  return larger ?? first
 }
 
-// What a comma inside an amount follows: "1" in "1,200" and "1200", "1.200" or "1 200" in
-// "1200,50". A number stuck to a word or to another number is not an amount's.
+const ADDRESS_LABEL = String.raw`(?:^|\s)(?:ет|ап|бл|вх|№)\.?`
+const ADDRESS_LABEL_END = new RegExp(`${ADDRESS_LABEL}$`, 'i')
+
+/** "Опел Астра 2008": a year, not a price. 2000 is as often a price. */
+function isYear(typed: string, today: string) {
+  const year = /^\d{4}$/.test(typed) ? Number(typed) : 0
+  return year >= 1950 && year !== 2000 && year <= Number(today.slice(0, 4)) + 1
+}
+
+// What a comma inside an amount follows: "1" in "1,200", and "1200" or "1.200" in "1200,50".
+// A number stuck to a word or to another number is not an amount's.
 const BEFORE_THOUSANDS = /(?:^|\s|\D:)([1-9]\d{0,2}(?:,\d{3})*)$/
-const BEFORE_CENTS =
-  /(?:^|\s|\D:)(?:0|[1-9]\d*|[1-9]\d{0,2}(?:\.\d{3})+|[1-9]\d{0,2}(?:\s\d{3})+)$/
-const ADDRESS_BEFORE = /(?:^|\s)(?:ет|ап|бл|вх|№)\.?\s*\d+$/i
+const BEFORE_CENTS = /(?:^|\s|\D:)(?:\d+|[1-9]\d{0,2}(?:\.\d{3})+)$/
+const ADDRESS_BEFORE = new RegExp(String.raw`${ADDRESS_LABEL}\s*\d+$`, 'i')
 const HOUR_BEFORE = /(?:^|\s)(?:в|от)\s+\d{1,2}$/i
+const CURRENCY = String.raw`(?:€|евро|eur|лв\.?|лева)`
+const PAYMENT_AFTER = new RegExp(
+  String.raw`^\d{3}(?:\.\d{1,2})?\s*${CURRENCY}?\s*(?:${DEPOSIT_WORD}|${PAID_WORD}|${CASH})(?=\s|$)`,
+  'i',
+)
+const CURRENCY_AFTER = new RegExp(
+  String.raw`^\d{3}(?:\.\d{1,2})?\s*${CURRENCY}`,
+  'i',
+)
 
 /** Whether the text ends with a whole phone: "Петър 0899 111 222", but not "0899 111 222 12". */
 function endsWithPhone(text: string) {
@@ -488,18 +454,22 @@ function endsWithPhone(text: string) {
   )
 }
 
-/** Whether "200" after a comma is the thousands' last group: "1,200", but not "шкаф 60,250". */
-function joinsThousands(before: string, group: string, alone: boolean) {
-  const number = BEFORE_THOUSANDS.exec(before)?.[1]
-  if (!number || HOUR_BEFORE.test(before)) return false
-  if (number.length === 1) return true
-  const [, currency, next] =
-    /^\d{3}(?:\.\d{1,2})?\s*(€|евро|eur|лв\.?|лева)?\s*(.*)$/i.exec(group) ?? []
-  const payment = PAYMENT_NEXT.test(next)
-  // "950,300 капаро" is a price and a payment: from 100,000 up the currency has to say.
-  if (number.length > 2 && (!currency || payment)) return false
-  // "шкаф 60,250" is a size and its price, unless it is round or alone in its part.
-  return /^[05]00/.test(group) || ((alone || number.length > 3) && !payment)
+/** Whether the comma between these is an amount's own: "1,200", "1200,50". */
+function isInsideAmount(before: string, after: string, first: boolean) {
+  if (endsWithPhone(before) || ADDRESS_BEFORE.test(before)) return false
+  if (/^\d{1,2}(?!\d|[.:/]\d)/.test(after)) return BEFORE_CENTS.test(before)
+  if (!/^\d{3}(?!\d)/.test(after) || HOUR_BEFORE.test(before)) return false
+  const thousands = BEFORE_THOUSANDS.exec(before)?.[1]
+  if (!thousands) return false
+  if (thousands.length === 1) return true
+  const payment = PAYMENT_AFTER.test(after)
+  // "950,300" is two amounts: from 100,000 up the currency has to say.
+  if (thousands.length > 2 && (payment || !CURRENCY_AFTER.test(after)))
+    return false
+  // "шкаф 60,250" is a size and its price, and "60,100 в брой" a price and a payment.
+  // "12,350" is one amount when it stands alone, and a round "12,500" always.
+  const alone = /^\s*\S+$/.test(before) && (first || before.startsWith(' '))
+  return /^[05]00/.test(after) || ((alone || thousands.length > 3) && !payment)
 }
 
 /**
@@ -512,22 +482,13 @@ function splitLine(text: string) {
     const [first, ...pieces] = chunk.split(',')
     let part = first
     pieces.forEach((piece, index) => {
-      const joinsCents = () =>
-        /^\d{1,2}(?!\d|[.:/]\d)/.test(piece) &&
-        // "5,2,3" is a list, not an amount with one more number.
-        !(/^\d+$/.test(piece) && /^\d/.test(pieces.at(index + 1) ?? '')) &&
-        BEFORE_CENTS.test(part)
-      const joins =
-        !endsWithPhone(part) &&
-        !ADDRESS_BEFORE.test(part) &&
-        (/^\d{3}(?!\d)/.test(piece)
-          ? joinsThousands(
-              part,
-              piece,
-              (index === 0 || part.startsWith(' ')) && /^\s*\S+$/.test(part),
-            )
-          : joinsCents())
-      if (joins) part += `,${piece}`
+      const next = pieces.at(index + 1)
+      // "300,2,утре" and "5,20,3" are lists, not amounts with cents.
+      const listed =
+        next !== undefined &&
+        (/^\d$/.test(piece) || (/^\d\d$/.test(piece) && /^\d/.test(next)))
+      if (!listed && isInsideAmount(part, piece, index === 0))
+        part += `,${piece}`
       else {
         parts.push(part)
         part = piece
@@ -539,23 +500,22 @@ function splitLine(text: string) {
 }
 
 export function parseLine(text: string, ctx: ParseContext): ParsedLine {
-  const unpaid: Array<Unpaid & { at: number }> = []
-  const segments = splitLine(text.replaceAll(HELD, '')).map((part) => {
-    const taken = takeUnpaid(part, ctx.today)
-    if (taken) unpaid.push({ ...taken, at: -1 })
-    return taken?.part ?? part
-  })
-  let priceCents: number | null = null
+  // Taken out first, so that nothing below reads the "платено" in them.
+  const phrases: string[] = []
+  const segments = splitLine(text.replace(/[\uE000\uE001]/g, '')).map((part) =>
+    part.replace(UNPAID_PHRASE, (phrase) => {
+      phrases.push(phrase)
+      return PHRASE
+    }),
+  )
+  const amounts: Amount[] = []
   let depositCents: number | null = null
   let paid: ParsedPaid | null = null
   let date: ParsedDate | null = null
   let dateTyped = ''
   let phone: string | null = null
   let rest: string[] = []
-  // "шкаф 60" is a price only while no part of the line is an amount alone: with
-  // "ет. 3, 450" the 3 goes back to the title it was typed in.
-  let titlePrice: { cents: number; at: number; typed: string } | null = null
-  const exactMoney = new RegExp(`^${MONEY}$`, 'i')
+  const lastAmount = new RegExp(`^(?:(.*\\D)\\s+)?${MONEY}$`, 'i')
   const cashOnly = new RegExp(`^${CASH}$`, 'i')
   // A deposit and a payment are both "money received now": the first one said stays.
   const depositWord = new RegExp(
@@ -576,16 +536,15 @@ export function parseLine(text: string, ctx: ParseContext): ParsedLine {
     const isPaid =
       (wholePaid !== null && !wholePaid.rest) || cashOnly.test(segment)
     // "не е платено, в брой" says how it will be paid.
-    if (unpaid.length && cashOnly.test(segment)) continue
+    if (phrases.length && cashOnly.test(segment)) continue
     if (depositMatch || isPaid) {
-      const cents = depositMatch
-        ? money(depositMatch[1])
-        : (wholePaid?.cents ?? null)
       // One payment per line: a second one stays in the title to be seen, not half-read.
       if (depositCents !== null || paid !== null) rest.push(segment)
-      else if (depositMatch && cents === null) rest.push(segment)
-      else if (depositMatch) depositCents = cents
-      else paid = { cents }
+      else if (depositMatch) {
+        depositCents = money(depositMatch[1])
+        // "капаро 012" is no amount, but it was typed.
+        if (depositCents === null) rest.push(segment)
+      } else paid = { cents: wholePaid?.cents ?? null }
       continue
     }
     if (isPhone(segment)) {
@@ -608,35 +567,19 @@ export function parseLine(text: string, ctx: ParseContext): ParsedLine {
       dateTyped = segment
       continue
     }
-    const exactPrice = exactMoney.exec(segment)
-    if (priceCents === null && exactPrice) {
-      priceCents = money(exactPrice[1])
-      // "012" is no amount, but it was typed.
-      if (priceCents === null) rest.push(segment)
-      continue
-    }
     // A segment that mixes words with fields ("кухня 3400 утре"): peel the
     // fields off the end, in any order, until nothing more comes off.
     let words = segment
-    let held = ''
-    let trailingPrice: { cents: number; typed: string } | null = null
-    for (let pass = 0; pass < 4; pass++) {
-      const before = words
-      // The phrase is put back where it ends the part, once the fields before it are off.
-      if (words.endsWith(HELD)) {
-        held = HELD
-        words = words.slice(0, -HELD.length).trim()
-      }
+    let kept = ''
+    // The last one read: what is owed can have the price before it.
+    let amount = null as Amount | null
+    let before: string
+    do {
+      before = words
       const inlineDeposit = depositWord.exec(words)
-      const inlineCents = inlineDeposit ? money(inlineDeposit[1]) : null
-      if (
-        depositCents === null &&
-        paid === null &&
-        inlineDeposit &&
-        inlineCents !== null
-      ) {
-        depositCents = inlineCents
-        words = cutOut(words, inlineDeposit)
+      if (depositCents === null && paid === null && inlineDeposit) {
+        depositCents = money(inlineDeposit[1])
+        if (depositCents !== null) words = cutOut(words, inlineDeposit)
       }
       const inlinePaid: ReturnType<typeof findPaid> =
         depositCents === null && paid === null ? findPaid(words) : null
@@ -646,77 +589,81 @@ export function parseLine(text: string, ctx: ParseContext): ParsedLine {
       }
       const tokens = words.split(/\s+/)
       for (let n = Math.min(8, tokens.length); n >= 1 && date === null; n--) {
-        const tail = parseDate(tokens.slice(-n).join(' '), ctx.today, ctx.now)
+        const typed = tokens.slice(-n).join(' ')
+        const tail = parseDate(typed, ctx.today, ctx.now)
         if (tail) {
           date = tail
-          dateTyped = tokens.slice(-n).join(' ')
+          dateTyped = typed
           words = tokens.slice(0, -n).join(' ')
         }
       }
-      const trailing = words.match(new RegExp(`^(.*\\D)\\s+${MONEY}$`, 'i'))
-      const trailingCents = trailing ? money(trailing[2]) : null
-      if (
-        priceCents === null &&
-        !trailingPrice &&
-        trailing &&
-        trailingCents !== null
-      ) {
-        const typed = words.slice(trailing[1].length).trim()
-        // With its currency it is a price wherever it stands.
-        if (/\d$/.test(typed)) trailingPrice = { cents: trailingCents, typed }
-        else priceCents = trailingCents
-        words = trailing[1].trim()
+      const last: RegExpExecArray | null =
+        amount?.place === 'title' ? null : lastAmount.exec(words)
+      const cents: number | null = last && money(last[2])
+      if (last && cents !== null) {
+        // No words before it when the amount is all there is.
+        const title = ((last[1] as string | undefined) ?? '').trim()
+        const typed = words.slice(title.length).trim()
+        // "не е платено 60" or "60 не е платено", but not the 3400 in "кухня 3400 капаро
+        // 1000 не е платено 2400".
+        const owed =
+          title.endsWith(PHRASE) ||
+          (kept.startsWith(PHRASE) &&
+            !kept.includes(AMOUNT) &&
+            segment.includes(`${typed} ${PHRASE}`))
+        amount = {
+          cents,
+          typed,
+          at: rest.length,
+          place: owed ? 'owed' : 'title',
+          label:
+            (/^\d+$/.test(typed) && ADDRESS_LABEL_END.test(title)) ||
+            isYear(typed, ctx.today),
+        }
+        amounts.push(amount)
+        kept = `${AMOUNT} ${kept}`
+        words = title
       }
-      const exactWords = exactMoney.exec(words)
-      if (priceCents === null && exactWords && money(exactWords[1]) !== null) {
-        priceCents = money(exactWords[1])
-        words = ''
+      const phraseAt = words.lastIndexOf(PHRASE)
+      if (words === before && phraseAt >= 0) {
+        kept = `${words.slice(phraseAt)} ${kept}`
+        words = words.slice(0, phraseAt).trim()
       }
-      if (words === before) break
-    }
-    if (trailingPrice && !words && priceCents === null) {
-      // Nothing but the amount was left of the part ("утре 450"), so it stands alone.
-      priceCents = trailingPrice.cents
-    } else if (trailingPrice && (titlePrice || !words)) {
-      words = `${words} ${trailingPrice.typed}`.trim()
-    } else if (trailingPrice) {
-      titlePrice = { ...trailingPrice, at: rest.length }
-    }
-    words = `${words} ${held}`.trim()
-    if (words.includes(HELD)) unpaid.find(({ at }) => at < 0)!.at = rest.length
-    if (words) rest.push(words)
+    } while (words !== before)
+    if (amount?.place === 'title' && !words) amount.place = 'alone'
+    rest.push(`${words} ${kept}`.trim())
   }
-  const received = depositCents !== null || paid !== null
-  const owedCents = received ? 0 : (unpaid.find((one) => one.cents)?.cents ?? 0)
-  // More can't be owed than the work costs: with "ет. 3, 450 не е платено" the 3 is no price.
-  if (titlePrice && priceCents === null && titlePrice.cents >= owedCents)
-    priceCents = titlePrice.cents
-  else if (titlePrice) {
-    const { at, typed } = titlePrice
-    const known =
-      at === 0 &&
-      rest.length > 1 &&
-      !searchClients(ctx.clients, `${rest[0]} ${typed}`).length &&
-      searchClients(ctx.clients, rest[0]).length > 0
-    // "Иван Петров 2, брава, 60" is still for Иван Петров.
-    if (known) rest.push(typed)
-    else
-      rest[at] = rest[at].endsWith(HELD)
-        ? `${rest[at].slice(0, -HELD.length)}${typed} ${HELD}`
-        : `${rest[at]} ${typed}`
-  }
-  // What isn't paid is the price only when the line has no other money; next to a price
-  // or a payment it is what remains, and stays in the title as typed.
-  let owed = priceCents === null && !received
-  for (const { at, typed, words, cents, removable } of unpaid) {
-    const isPrice = owed && cents !== null
-    if (isPrice) {
-      priceCents = cents
-      owed = false
-    }
-    const left = isPrice ? words : typed
-    const drops = removable && left === words && rest[at].endsWith(HELD)
-    rest[at] = rest[at].replace(HELD, drops ? '' : left).trim()
+
+  const price = pickPrice(amounts, depositCents !== null || paid !== null)
+  let priceCents = price?.cents ?? null
+  // The title gets back every amount that isn't the price, and the phrases that say more
+  // than that nothing was received.
+  rest = rest.map((part, at) => {
+    // The last one in a part was read first.
+    const own = amounts.filter((one) => one.at === at).reverse()
+    const title = part.replaceAll(AMOUNT, () => {
+      const amount = own.shift()
+      return !amount || amount === price ? AMOUNT : amount.typed
+    })
+    return title
+      .replaceAll(PHRASE, (_, offset: number) => {
+        const phrase = phrases.shift() ?? ''
+        const after = title.slice(offset + PHRASE.length).trim()
+        const drops =
+          (!after || after === AMOUNT) &&
+          readsWithout(phrase, title.slice(0, offset).trim())
+        return drops ? '' : phrase
+      })
+      .replace(AMOUNT, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+  })
+  // "Иван Петров 2, брава, 60" is still for Иван Петров.
+  const number = amounts.find(({ at }) => at === 0)?.typed
+  if (number && rest[0].endsWith(` ${number}`) && rest.slice(1).some(Boolean)) {
+    const name = rest[0].slice(0, -number.length).trim()
+    const found = (who: string) => searchClients(ctx.clients, who).length > 0
+    if (!found(rest[0]) && found(name)) rest = [name, ...rest.slice(1), number]
   }
   rest = rest.filter(Boolean)
 

@@ -762,6 +762,44 @@ describe('parseLine: an amount of its own beats a number in the title', () => {
     expect(parsed.priceCents).toBe(cents)
   })
 
+  // [line, title, price]
+  it.each([
+    ['столове 250, 4', 'столове, 4', 250],
+    ['монтаж 40, 15', 'монтаж, 15', 40],
+    ['монтаж 40, утре 15', 'монтаж, 15', 40],
+    ['шкаф 300, 300', 'шкаф, 300', 300],
+    ['шкаф 300, доставка, 30', 'шкаф, доставка, 30', 300],
+    ['шкаф 300, доставка 30 лв', 'шкаф, доставка 30 лв', 300],
+    ['шкаф 300, капаро 100, 200', 'шкаф, 200', 300],
+    ['шкаф 300, утре 200', 'шкаф, 200', 300],
+    ['кухня 3400, плот 60, 200', 'кухня, плот 60, 200', 3400],
+    ['кухня 3400, капаро не е платено, 1000', 'кухня, 1000', 3400],
+    ['кухня 2000, 350', 'кухня, 350', 2000],
+  ])('a smaller or equal one does not: "%s"', (line, title, euros) => {
+    const parsed = parse(line)
+    expect(parsed.title).toBe(title)
+    expect(parsed.priceCents).toBe(euros * 100)
+  })
+
+  it('any amount beats an address or a year', () => {
+    for (const [line, title] of [
+      ['брава ап. 12, 10', 'брава ап. 12'],
+      ['брава № 45, 10 €', 'брава № 45'],
+      ['ремонт Астра 2008, 10', 'ремонт Астра 2008'],
+      ['профилактика 2027, 10', 'профилактика 2027'],
+    ]) {
+      expect(parse(line).title, line).toBe(title)
+      expect(parse(line).priceCents, line).toBe(1000)
+    }
+    // Next year is the last that counts as one.
+    expect(parse('кухня 2028, 10').priceCents).toBe(202800)
+    const car = parse('Опел Астра 2008, 350')
+    expect(car.title).toBe('Опел Астра 2008')
+    expect(car.priceCents).toBe(35000)
+    // Any other number after a model reads as a price, as before (D148).
+    expect(parse('БМВ 320, 120').priceCents).toBe(32000)
+  })
+
   it('the number at the end of the title is the price when there is no other', () => {
     for (const text of ['монтаж 40', 'монтаж 40, утре', 'монтаж 40, платено']) {
       const parsed = parse(text)
@@ -970,6 +1008,28 @@ describe('parseLine: not paid yet', () => {
       80,
     ],
     ['ремонт 60 платено 40 не е платено', 'ремонт', 60, null, 40],
+    ['маса 450 лв 20 не е платено', 'маса 20 не е платено', 450, null, null],
+    [
+      'монтаж ап. 7 950, не е платено 40',
+      'монтаж ап., не е платено 40',
+      7950,
+      null,
+      null,
+    ],
+    [
+      'ремонт, 40 платено, 20 не е платено утре',
+      'ремонт, 20 не е платено',
+      40,
+      null,
+      40,
+    ],
+    [
+      'ремонт 60, 40 платено, още 20 не са платени',
+      'ремонт, още 20 не са платени',
+      60,
+      null,
+      40,
+    ],
     [
       'кухня 3400, не е платено 2400',
       'кухня, не е платено 2400',
@@ -1044,6 +1104,38 @@ describe('parseLine: not paid yet', () => {
     const paid = parse('печката не работи, 60, платено')
     expect(paid.paid).toEqual({ cents: null })
     expect(paid.title).toBe('печката не работи')
+  })
+
+  it('numbers in a list with no spaces are not cents', () => {
+    for (const line of ['шкаф,300,2,3', 'шкаф 300,2,утре', 'шкаф,300,20,3'])
+      expect(parse(line).priceCents, line).toBe(30000)
+    expect(parse('шкаф,1200,50,утре').priceCents).toBe(120050)
+  })
+
+  it('a date or a length of time after the phrase is no amount', () => {
+    for (const [when, date] of [
+      ['15.01.2027', '2027-01-15'],
+      ['20.10', '2026-10-20'],
+      ['20 октомври', '2026-10-20'],
+      ['след 2 седмици', '2026-10-21'],
+    ]) {
+      for (const said of ['капаро 300 не е платено', 'капаро не е платено']) {
+        const parsed = parse(`кухня 950 ${said} ${when}`)
+        expect(parsed.date?.date, `${said} ${when}`).toBe(date)
+        expect(parsed.depositCents, `${said} ${when}`).toBeNull()
+        expect(parsed.priceCents, `${said} ${when}`).toBe(95000)
+      }
+    }
+    expect(parse('кухня, капаро 300 не е платено 2 месеца').depositCents).toBe(
+      null,
+    )
+  })
+
+  it('the amount before a phrase in the middle is the price', () => {
+    const parsed = parse('ремонт 60 не е платено изцяло')
+    expect(parsed.priceCents).toBe(6000)
+    expect(parsed.title).toBe('ремонт не е платено изцяло')
+    expect(parsed.paid).toBeNull()
   })
 })
 
