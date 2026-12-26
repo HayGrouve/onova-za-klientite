@@ -1,3 +1,4 @@
+import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import { clientTexts, exampleLine, parseDate, parseLine } from './parse-line'
 import type { ParseContext } from './parse-line'
@@ -599,6 +600,337 @@ describe('parseLine: money already received', () => {
   })
 })
 
+describe('parseLine: thousands and decimals', () => {
+  it.each([
+    ['кухня, 1,200', 120000],
+    ['кухня, 1.200 €', 120000],
+    ['кухня, 1.200,50', 120050],
+    ['кухня, 1,200.50 лв', 120050],
+    ['кухня, 1,200,300 €', 120030000],
+    ['кухня 3,400', 340000],
+    ['кухня 3.400 утре', 340000],
+    ['кухня,3,400,утре', 340000],
+    ['кухня, 1200,50, утре', 120050],
+    ['кухня, 12,5', 1250],
+    ['кухня, 0,50', 50],
+  ])('"%s" → %i cents', (text, cents) => {
+    const parsed = parse(text)
+    expect(parsed.priceCents).toBe(cents)
+    expect(parsed.title).toBe('кухня')
+  })
+
+  it('a price and a deposit in thousands', () => {
+    const parsed = parse('кухня, 3,400, капаро 1,000')
+    expect(parsed.priceCents).toBe(340000)
+    expect(parsed.depositCents).toBe(100000)
+    expect(parsed.title).toBe('кухня')
+    expect(parse('кухня 3.400 капаро 1.000 утре').depositCents).toBe(100000)
+    expect(parse('кухня, 3,400, платено 1,000').paid).toEqual({ cents: 100000 })
+  })
+
+  it('a comma with a space, or without three digits after it, still separates', () => {
+    const apart = parse('маса, 5, 200')
+    expect(apart.priceCents).toBe(500)
+    expect(apart.title).toBe('маса, 200')
+    expect(parse('кухня, 1,2000').priceCents).toBe(100)
+  })
+
+  it('a comma right after a phone, a date or a time separates', () => {
+    for (const line of [
+      'Петър 0899 111 222,300',
+      'Петър, 0899 111 222,300',
+      'Петър 0899111222,300',
+    ]) {
+      const parsed = parse(line)
+      expect(parsed.phone?.replace(/\s/g, ''), line).toBe('0899111222')
+      expect(parsed.priceCents, line).toBe(30000)
+    }
+    expect(parse('Петър 0899 111 222,50 €').priceCents).toBe(5000)
+    expect(parse('Петър 0899 111 222 1,200').priceCents).toBe(120000)
+    const dated = parse('шкаф, до 20.10,60')
+    expect(dated.date).toEqual({ date: '2026-10-20' })
+    expect(dated.priceCents).toBe(6000)
+    const timed = parse('шкаф, утре 14:30,60')
+    expect(timed.date?.time).toEqual({ hour: 14, minute: 30 })
+    expect(timed.priceCents).toBe(6000)
+  })
+
+  it('a number that belongs to the title stays there as it was typed', () => {
+    const parsed = parse('плот 2,5 м, 1,200')
+    expect(parsed.title).toBe('плот 2,5 м')
+    expect(parsed.priceCents).toBe(120000)
+  })
+
+  it('an amount reads the same however its thousands are written', () => {
+    const grouped = (euros: number, separator: string) =>
+      String(euros).replace(/\B(?=(\d{3})+$)/g, separator)
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 1, max: 9_999_999 }),
+        fc.option(fc.integer({ min: 0, max: 99 }), { nil: undefined }),
+        fc.constantFrom(
+          ['', ','],
+          ['', '.'],
+          [' ', ','],
+          ['.', ','],
+          [',', '.'],
+        ),
+        fc.constantFrom('', ' €', ' лв'),
+        (euros, cents, [thousands, decimal], currency) => {
+          const amount =
+            grouped(euros, thousands) +
+            (cents === undefined
+              ? ''
+              : decimal + String(cents).padStart(2, '0')) +
+            currency
+          // "5.10" is the fifth of October before it is an amount.
+          fc.pre(parseDate(amount, TODAY) === null)
+          const parsed = parse(`кухня, ${amount}, капаро ${amount}`)
+          expect(parsed.priceCents).toBe(euros * 100 + (cents ?? 0))
+          expect(parsed.depositCents).toBe(parsed.priceCents)
+          expect(parsed.title).toBe('кухня')
+        },
+      ),
+    )
+  })
+})
+
+describe('parseLine: an amount of its own beats a number in the title', () => {
+  it.each([
+    ['смяна на брава ет. 3, 450', 'смяна на брава ет. 3', 45000],
+    ['шкаф 60, 250', 'шкаф 60', 25000],
+    ['брава ап. 12, 80', 'брава ап. 12', 8000],
+    ['брава бл. 5, утре, 80', 'брава бл. 5', 8000],
+    ['брава вх. 2, 80 €', 'брава вх. 2', 8000],
+    ['брава № 7, 80', 'брава № 7', 8000],
+    ['ремонт ул. Шипка 5, капаро 20, 80', 'ремонт ул. Шипка 5', 8000],
+    ['профилактика 2026, 80', 'профилактика 2026', 8000],
+    ['брава ет. 3, 450 утре', 'брава ет. 3', 45000],
+    ['брава ет. 3, утре 450', 'брава ет. 3', 45000],
+    ['брава ет. 3 утре, 450', 'брава ет. 3', 45000],
+    ['брава ет. 3, 450 капаро 100', 'брава ет. 3', 45000],
+    ['450, брава ет. 3', 'брава ет. 3', 45000],
+  ])('"%s"', (text, title, cents) => {
+    const parsed = parse(text)
+    expect(parsed.title).toBe(title)
+    expect(parsed.priceCents).toBe(cents)
+  })
+
+  it('the number at the end of the title is the price when there is no other', () => {
+    for (const text of ['монтаж 40', 'монтаж 40, утре', 'монтаж 40, платено']) {
+      const parsed = parse(text)
+      expect(parsed.priceCents, text).toBe(4000)
+      expect(parsed.title, text).toBe('монтаж')
+    }
+  })
+
+  it('a currency says the title’s number is the price', () => {
+    const parsed = parse('маса 250 лв, 3')
+    expect(parsed.priceCents).toBe(25000)
+    expect(parsed.title).toBe('маса, 3')
+  })
+
+  it('a number after the client’s name stays with it', () => {
+    const parsed = parse('Блок 5, брава, 80')
+    expect(parsed.client).toEqual({ kind: 'new', name: 'Блок 5' })
+    expect(parsed.priceCents).toBe(8000)
+  })
+})
+
+describe('parseLine: days and hours as people write them', () => {
+  const nine = { hour: 9, minute: 0 }
+  it.each([
+    ['утре 9ч', { date: '2026-10-08', time: nine }],
+    ['утре 9 ч.', { date: '2026-10-08', time: nine }],
+    ['утре в 9 часа', { date: '2026-10-08', time: nine }],
+    ['утре в 9ч', { date: '2026-10-08', time: nine }],
+    ['утре от 9:00 часа', { date: '2026-10-08', time: nine }],
+    ['в петък 9ч', { date: '2026-10-09', time: nine }],
+    ['20.10.2026 г.', { date: '2026-10-20' }],
+    ['20.10.2026г', { date: '2026-10-20' }],
+    ['20.10.2026 г. в 9 часа', { date: '2026-10-20', time: nine }],
+    ['до 20.10.', { date: '2026-10-20' }],
+    ['20.10. в 9:00', { date: '2026-10-20', time: nine }],
+    ['до 20 октомври 2027 г.', { date: '2027-10-20' }],
+    ['до 20 октомври 2027 г. в 9:00 ч', { date: '2027-10-20', time: nine }],
+    ['до следващия петък в 9 часа', { date: '2026-10-16', time: nine }],
+    ['утре 14.30', { date: '2026-10-08', time: { hour: 14, minute: 30 } }],
+    ['утре в 14.30', { date: '2026-10-08', time: { hour: 14, minute: 30 } }],
+    ['петък 14.30 ч', { date: '2026-10-09', time: { hour: 14, minute: 30 } }],
+    ['20.10 в 14.30', { date: '2026-10-20', time: { hour: 14, minute: 30 } }],
+    // Not the date it could be, so the hour: tomorrow is the 8th.
+    ['утре 9.10', { date: '2026-10-08', time: { hour: 9, minute: 10 } }],
+    ['утре 8.10', { date: '2026-10-08' }],
+    ['петък 10.00', { date: '2026-10-09', time: { hour: 10, minute: 0 } }],
+    ['в петък 9.10', { date: '2026-10-09' }],
+  ])('"%s"', (segment, date) => {
+    for (const line of [
+      `Иван Петров, шкаф, ${segment}`,
+      `Иван Петров, шкаф 950 ${segment}`,
+      `Иван Петров, шкаф, ${segment}, 950`,
+    ]) {
+      const parsed = parse(line)
+      expect(parsed.date, line).toEqual(date)
+      expect(parsed.title, line).toBe('шкаф')
+      expect(parsed.priceCents, line).toBe(line.includes('950') ? 95000 : null)
+    }
+  })
+
+  it('"14.30" is money without a day word right before it', () => {
+    for (const line of ['ключ, 14.30', 'ключ 14.30', 'ключ, утре, 14.30']) {
+      expect(parse(line).priceCents, line).toBe(1430)
+      expect(parse(line).date?.time, line).toBeUndefined()
+    }
+    const both = parse('ключ 20.10, 14.30')
+    expect(both.priceCents).toBe(1430)
+    expect(both.date).toEqual({ date: '2026-10-20' })
+  })
+
+  it('an amount after a day word that cannot be an hour stays money', () => {
+    for (const [amount, cents] of [
+      ['40', 4000],
+      ['45.50', 4550],
+      ['14.80', 1480],
+      ['14.30 €', 1430],
+      ['1.200', 120000],
+    ] as const) {
+      const parsed = parse(`ключ, утре ${amount}`)
+      expect(parsed.priceCents, amount).toBe(cents)
+      expect(parsed.date, amount).toEqual({ date: '2026-10-08' })
+      expect(parsed.title, amount).toBe('ключ')
+    }
+  })
+
+  it('a weekday with a date keeps the date, not an hour', () => {
+    expect(parse('шкаф, петък 23.10').date).toEqual({ date: '2026-10-23' })
+  })
+
+  it('a length of work is not an hour', () => {
+    expect(parse('монтаж 9ч').date).toBeNull()
+    expect(parse('монтаж, утре 2 часа').date?.time).toBeUndefined()
+  })
+})
+
+describe('parseLine: not paid yet', () => {
+  const PHRASES = [
+    'не е платено',
+    'Не е платено',
+    'още не е платено',
+    'все още не е платено',
+    'не е платено още',
+    'не е още платено',
+    'не ми е платено',
+    'не са платени',
+    'не платено',
+    'неплатено',
+    'неплатена',
+    'още неплатено',
+    'не е платил',
+    'не са платили',
+    'не платих',
+    'не е платено в брой',
+    'не е платено.',
+    'не е платено капаро',
+    'още не е платено капаро',
+    'капаро не е платено',
+    'не е платено капаро 20',
+    'капаро 20 не е платено',
+  ]
+
+  it.each(PHRASES)('"%s" is no payment and no part of the title', (phrase) => {
+    for (const line of [
+      `ремонт, 60, ${phrase}`,
+      `ремонт, ${phrase}, 60`,
+      `ремонт 60, ${phrase}`,
+      `ремонт 60 ${phrase}`,
+      `ремонт 60 ${phrase}, утре`,
+      `ремонт 60 ${phrase} утре`,
+    ]) {
+      const parsed = parse(line)
+      expect(parsed.paid, line).toBeNull()
+      expect(parsed.depositCents, line).toBeNull()
+      expect(parsed.priceCents, line).toBe(6000)
+      expect(parsed.title, line).toBe('ремонт')
+    }
+  })
+
+  it('the amount that is not paid is what the work costs', () => {
+    for (const line of [
+      'ремонт, не е платено 60',
+      'ремонт, 60 не е платено',
+      'ремонт неплатено 60',
+    ]) {
+      const parsed = parse(line)
+      expect(parsed.paid, line).toBeNull()
+      expect(parsed.priceCents, line).toBe(6000)
+      expect(parsed.title, line).toBe('ремонт')
+    }
+  })
+
+  it('a deposit is still a deposit next to it', () => {
+    const parsed = parse('ремонт, не е платено 60, капаро 20')
+    expect(parsed.priceCents).toBe(6000)
+    expect(parsed.depositCents).toBe(2000)
+  })
+
+  it('"в брой" is then how it will be paid, not that it was', () => {
+    expect(parse('ремонт, 60, не е платено, в брой').paid).toBeNull()
+    expect(parse('ремонт, 60, в брой, не е платено').paid).toBeNull()
+  })
+
+  it('a title that only mentions it stays a title', () => {
+    for (const title of ['неплатена реклама', 'печката не работи']) {
+      expect(parse(`${title}, 100`).title).toBe(title)
+    }
+    const paid = parse('печката не работи, 60, платено')
+    expect(paid.paid).toEqual({ cents: null })
+    expect(paid.title).toBe('печката не работи')
+  })
+})
+
+describe('parseLine: read as it is typed (D118)', () => {
+  const LINES = [
+    'Иван Петров, гардероб, 1,200, капаро 300, до 20.10.',
+    'Петър 0899 111 222 смяна на брава ет. 3, 450, утре в 9 часа',
+    'ремонт, 60, още не е платено капаро 20',
+    'кухня 3.400,50 €, платено 1.000 в брой, 20.10.2026 г. в 14.30 ч',
+  ]
+
+  it.each(LINES)('every start of "%s" is read', (line) => {
+    for (let end = 0; end <= line.length; end++) {
+      expect(() => parse(line.slice(0, end))).not.toThrow()
+    }
+  })
+
+  it('no line throws, and none makes up money', () => {
+    const word = fc.constantFrom(
+      ...LINES.flatMap((line) => line.split(/\s+/)),
+      ...['не', 'е', 'платено', 'неплатено', 'капаро', 'в', 'брой', 'утре'],
+      ...['14.30', '9ч', '1,', ',200', '0888', '+359', '€', '№', '.', ''],
+    )
+    fc.assert(
+      fc.property(
+        fc.array(fc.oneof(word, fc.string({ maxLength: 4 })), {
+          maxLength: 14,
+        }),
+        fc.constantFrom(' ', ', ', ',', ''),
+        (words, glue) => {
+          const line = words.join(glue)
+          const parsed = parse(line)
+          for (const cents of [
+            parsed.priceCents,
+            parsed.depositCents,
+            parsed.paid?.cents ?? null,
+          ]) {
+            if (cents !== null) expect(cents).toBeGreaterThanOrEqual(0)
+          }
+          if (!/\d/.test(line)) expect(parsed.priceCents).toBeNull()
+        },
+      ),
+    )
+  })
+})
+
 describe('parseLine: services', () => {
   it('a title matching a service brings its price (D6)', () => {
     const parsed = parse('Мария Георгиева, профилактика')
@@ -703,6 +1035,8 @@ describe('clientTexts: what to look up for a business with more clients than fit
     '0888 123 456, профилактика',
     'Иван 0888123456 маса 250',
     'Друг Човек, 0887654321, шкаф',
+    'Иван Петров смяна на брава ет. 3, 450',
+    'Мария Георгиева плот 2,5 м, 1,200, не е платено',
     'Иван',
   ])('finds the same client as the whole list: "%s"', (line) => {
     const { clients, ...rest } = ctx
