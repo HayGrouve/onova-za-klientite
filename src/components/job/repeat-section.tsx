@@ -1,6 +1,7 @@
 import { RepeatIcon } from '@phosphor-icons/react'
 import { Link } from '@tanstack/react-router'
 import { useMutation } from 'convex/react'
+import type { FunctionReturnType } from 'convex/server'
 import { useState } from 'react'
 import { toastError } from '#/lib/toast-error'
 import { api } from '../../../convex/_generated/api'
@@ -37,13 +38,17 @@ export function repeatLabel(repeat: RepeatInterval) {
 /**
  * Repeat (Q6): on, how often, or stop. The next job appears when this one's
  * date arrives (D41), and the date it gets is shown here before and after.
+ * A job with a next one shows how its series goes on, as `series` tells it
+ * (D141); it is stopped from any job and turned on from the last one.
  * `appointments` are the job's live ones, as the Job page already has them.
  */
 export function RepeatSection({
   job,
+  series,
   appointments,
 }: {
   job: Doc<'jobs'>
+  series: FunctionReturnType<typeof api.jobs.get>['series']
   appointments: ReadonlyArray<{ start: number }>
 }) {
   const { business } = useViewer()
@@ -52,7 +57,9 @@ export function RepeatSection({
   const { busy, run } = useSubmit()
   // How often is asked only once someone means to repeat the job.
   const [choosing, setChoosing] = useState(false)
-  const active = job.repeat && job.repeat.stoppedAt === undefined
+  const own = job.repeat?.stoppedAt === undefined ? job.repeat : null
+  const active = series ? series.repeat : own
+  const nextJobId = job.repeat?.nextJobId
   const dated = { appointments, dueDate: job.dueDate }
   // The run is nightly, so a job whose date has passed gets its next one then.
   const today = useToday()
@@ -63,15 +70,15 @@ export function RepeatSection({
 
   return (
     <Panel title={m.repeat_title()} icon={RepeatIcon}>
-      {active && job.repeat ? (
+      {active ? (
         <PanelBody className="flex flex-col items-start gap-3">
           <div className="flex flex-col gap-0.5">
             <span className="text-sm font-medium">
-              {m.repeat_on({ every: lower(repeatLabel(job.repeat)) })}
+              {m.repeat_on({ every: lower(repeatLabel(active)) })}
             </span>
             <NextLine
-              nextJobId={job.repeat.nextJobId}
-              date={nextJobDate(dated, job.repeat, nextRun)}
+              nextJobId={nextJobId}
+              date={nextJobDate(dated, active, nextRun)}
               waits={due && room?.left.jobs === 0}
             />
           </div>
@@ -92,6 +99,15 @@ export function RepeatSection({
               }}
             />
           </div>
+        </PanelBody>
+      ) : nextJobId ? (
+        <PanelBody className="flex flex-col items-start gap-0.5">
+          <span className="text-sm text-muted-foreground">
+            {m.repeat_off()}
+          </span>
+          <JobLink jobId={series?.lastJobId ?? nextJobId}>
+            {m.repeat_last()}
+          </JobLink>
         </PanelBody>
       ) : !pickJobDate(dated) ? (
         <PanelBody className="text-sm text-muted-foreground">
@@ -155,6 +171,28 @@ export function RepeatSection({
   )
 }
 
+/** Another job of the series. */
+function JobLink({
+  jobId,
+  children,
+}: {
+  jobId: Doc<'jobs'>['_id']
+  children: React.ReactNode
+}) {
+  return (
+    <Link
+      to="/jobs/$jobId"
+      params={{ jobId }}
+      className={buttonVariants({
+        variant: 'link',
+        className: 'h-9 justify-start px-0',
+      })}
+    >
+      {children}
+    </Link>
+  )
+}
+
 /** What happens next: the next job exists already, it will get a date, or nothing can be made. */
 function NextLine({
   nextJobId,
@@ -167,18 +205,7 @@ function NextLine({
   waits: boolean
 }) {
   if (nextJobId) {
-    return (
-      <Link
-        to="/jobs/$jobId"
-        params={{ jobId: nextJobId }}
-        className={buttonVariants({
-          variant: 'link',
-          className: 'h-9 justify-start px-0',
-        })}
-      >
-        {m.repeat_next_created()}
-      </Link>
-    )
+    return <JobLink jobId={nextJobId}>{m.repeat_next_created()}</JobLink>
   }
   return (
     <span className="text-sm text-muted-foreground">
