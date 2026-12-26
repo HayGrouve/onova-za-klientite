@@ -1,10 +1,10 @@
-import type { MutationCtx } from '../_generated/server'
+import type { MutationCtx, QueryCtx } from '../_generated/server'
 import type { Doc, Id } from '../_generated/dataModel'
-import { sofiaOffsetMinutes, sofiaTimeToUtc } from '../../shared/dates'
 import {
   firstRepeatFrom,
   pickJobDate,
   repeatAnchorDay,
+  repeatVisit,
 } from '../../shared/repeat'
 import { defaultStage } from '../../shared/stages'
 import { hasRoom } from './accountLimits'
@@ -39,6 +39,62 @@ export async function setJobRepeat(
   })
 }
 
+/** A series read to its end: ten years of a weekly job. */
+const MAX_SERIES = 520
+
+/**
+ * The last job of a series, from any of its jobs on: the one the next job is
+ * made from, so whether the series goes on is written there (D141). A link to
+ * a job that is missing, another business's or already seen ends it. Null when
+ * the end is more than `limit` jobs away: the caller then knows nothing of it.
+ */
+async function lastInSeries(
+  ctx: QueryCtx,
+  job: Doc<'jobs'>,
+  limit = MAX_SERIES,
+) {
+  const seen = new Set([job._id])
+  let last = job
+  while (last.repeat?.nextJobId) {
+    const next = await ctx.db.get('jobs', last.repeat.nextJobId)
+    if (!next || next.businessId !== job.businessId || seen.has(next._id)) break
+    if (seen.size >= limit) return null
+    seen.add(next._id)
+    last = next
+  }
+  return last
+}
+
+/**
+ * `lastInSeries` for a change to the series. Past the limit it is an error, so
+ * the app never says a series has stopped while it goes on.
+ */
+export async function requireLastInSeries(ctx: QueryCtx, job: Doc<'jobs'>) {
+  const last = await lastInSeries(ctx, job)
+  if (!last) throw new Error(`The series of job ${job._id} is too long`)
+  return last
+}
+
+/**
+ * What the page of a job that already has its next one says of the series: how
+ * it repeats now (null: stopped) and its last job. Null for a job with no next
+ * one, which speaks for itself, and for one far behind, as the page reads
+ * fewer jobs than a change does.
+ */
+export async function seriesState(ctx: QueryCtx, job: Doc<'jobs'>) {
+  if (!job.repeat?.nextJobId) return null
+  const last = await lastInSeries(ctx, job, 100)
+  if (!last) return null
+  const { repeat } = last
+  return {
+    lastJobId: last._id,
+    repeat:
+      repeat && repeat.stoppedAt === undefined
+        ? { every: repeat.every, unit: repeat.unit }
+        : null,
+  }
+}
+
 /** The job's date for repeating (Q6, D41): see `pickJobDate`. */
 export async function jobDate(ctx: MutationCtx, job: Doc<'jobs'>) {
   const appointments = await ctx.db
@@ -61,12 +117,6 @@ export async function refreshRepeat(ctx: MutationCtx, jobId: Id<'jobs'>) {
   if (job.nextRepeatOn !== when?.date) {
     await ctx.db.patch('jobs', job._id, { nextRepeatOn: when?.date })
   }
-}
-
-/** Wall-clock hour and minute of a moment in Sofia. */
-function sofiaClock(ms: number) {
-  const local = new Date(ms + sofiaOffsetMinutes(ms) * 60_000)
-  return { hour: local.getUTCHours(), minute: local.getUTCMinutes() }
 }
 
 /**
@@ -113,6 +163,23 @@ async function seriesClient(ctx: MutationCtx, job: Doc<'jobs'>) {
     return null
   }
   return client
+}
+
+/**
+ * The items the next job is for: those its client still has. One that moved to
+ * another client stays with the jobs it was on (D141).
+ */
+async function seriesItems(
+  ctx: MutationCtx,
+  job: Doc<'jobs'>,
+  clientId: Id<'clients'>,
+) {
+  const kept: Array<Id<'items'>> = []
+  for (const itemId of job.itemIds) {
+    const item = await ctx.db.get('items', itemId)
+    if (item?.clientId === clientId) kept.push(itemId)
+  }
+  return kept
 }
 
 /**
@@ -167,6 +234,7 @@ export async function createNextInSeries(
   if (!(await hasRoom(ctx, business._id, 'jobs'))) return null
 
   const date = firstRepeatFrom(when.date, job.repeat, today)
+  const itemIds = await seriesItems(ctx, job, client._id)
   const now = Date.now()
   const nextId = await insertJob(ctx, {
     businessId: business._id,
@@ -180,7 +248,7 @@ export async function createNextInSeries(
     dueDate: when.appointment ? undefined : date,
     address: job.address,
     notes: job.notes,
-    itemIds: job.itemIds,
+    itemIds,
     assigneeIds: job.assigneeIds,
     source: job.source,
     repeat: {
@@ -198,7 +266,7 @@ export async function createNextInSeries(
         : await jobSearchText(ctx, { ...job, clientId: client._id }),
     createdBy: member._id,
   })
-  for (const itemId of job.itemIds) {
+  for (const itemId of itemIds) {
     await ctx.db.insert('jobItems', {
       businessId: business._id,
       jobId: nextId,
@@ -207,19 +275,11 @@ export async function createNextInSeries(
   }
   if (when.appointment) {
     const source = when.appointment
-    const clock = sofiaClock(source.start)
-    const start = source.allDay
-      ? sofiaTimeToUtc(date, 0, 0)
-      : sofiaTimeToUtc(date, clock.hour, clock.minute)
     await ctx.db.insert('appointments', {
       businessId: business._id,
       jobId: nextId,
       clientId: client._id,
-      start,
-      end:
-        source.end === undefined
-          ? undefined
-          : start + (source.end - source.start),
+      ...repeatVisit(source, date),
       allDay: source.allDay,
       label: source.label,
       assigneeIds: source.assigneeIds,

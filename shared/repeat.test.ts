@@ -1,6 +1,6 @@
 import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
-import { addDays, sofiaTimeToUtc } from './dates'
+import { addDays, clockInSofia, dateInSofia, sofiaTimeToUtc } from './dates'
 import {
   REPEAT_CHOICES,
   firstRepeatFrom,
@@ -8,6 +8,7 @@ import {
   nextRepeatDate,
   pickJobDate,
   repeatAnchorDay,
+  repeatVisit,
 } from './repeat'
 
 const at = (date: string, hour = 9, minute = 0) =>
@@ -287,6 +288,47 @@ describe('pickJobDate (D41)', () => {
         appointments: [{ start: at('2026-10-20'), cancelledAt: 1 }],
       }),
     ).toBeNull()
+  })
+})
+
+describe('repeatVisit', () => {
+  it('keeps the days and the clock times all year round (D141)', () => {
+    // Hours 3 and 4 are left out: a clock change skips or repeats one of them.
+    const clock = fc.record({
+      hour: fc.integer({ min: 0, max: 23 }).filter((h) => h !== 3 && h !== 4),
+      minute: fc.integer({ min: 0, max: 59 }),
+    })
+    const day = fc.integer({ min: 0, max: 800 })
+    fc.assert(
+      fc.property(
+        day,
+        day,
+        fc.integer({ min: 0, max: 5 }),
+        clock,
+        clock,
+        fc.boolean(),
+        (from, to, days, starts, ends, allDay) => {
+          const date = addDays('2026-01-01', from)
+          const start = allDay
+            ? at(date, 0)
+            : at(date, starts.hour, starts.minute)
+          const end = at(addDays(date, days), ends.hour, ends.minute)
+          fc.pre(end > start)
+          const onto = addDays('2026-01-01', to)
+          const next = repeatVisit({ start, end, allDay }, onto)
+          expect(dateInSofia(next.start)).toBe(onto)
+          expect(clockInSofia(next.start)).toEqual(clockInSofia(start))
+          expect(dateInSofia(next.end!)).toBe(addDays(onto, days))
+          expect(clockInSofia(next.end!)).toEqual(ends)
+        },
+      ),
+    )
+  })
+
+  it('has no end when the visit has none', () => {
+    expect(
+      repeatVisit({ start: at('2026-10-20'), allDay: false }, '2026-10-27'),
+    ).toEqual({ start: at('2026-10-27'), end: undefined })
   })
 })
 
