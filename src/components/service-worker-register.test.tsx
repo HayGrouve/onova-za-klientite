@@ -169,6 +169,7 @@ describe('a worker that takes over', () => {
     expect(reload).not.toHaveBeenCalled()
     expect(document.body.textContent).toContain(m.update_held())
     await render(false)
+    await act(() => new Promise((done) => setTimeout(done)))
     expect(reload).toHaveBeenCalledOnce()
   })
 
