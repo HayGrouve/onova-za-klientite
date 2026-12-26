@@ -5,12 +5,14 @@ import { useViewer } from '#/hooks/use-viewer'
 type Target = 'client' | 'job' | 'item'
 
 export const Route = createFileRoute('/_app/settings/fields')({
-  validateSearch: (search: Record<string, unknown>): { target?: Target } =>
-    search.target === 'client' ||
-    search.target === 'job' ||
-    search.target === 'item'
-      ? { target: search.target }
-      : {},
+  validateSearch: (search: Record<string, unknown>): { target?: Target } => ({
+    target:
+      search.target === 'client' ||
+      search.target === 'job' ||
+      search.target === 'item'
+        ? search.target
+        : undefined,
+  }),
   component: FieldsPage,
 })
 

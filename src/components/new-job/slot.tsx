@@ -1,6 +1,6 @@
 import { PencilSimpleIcon } from '@phosphor-icons/react'
 import { cn } from 'cn'
-import { useId, useState } from 'react'
+import { useState } from 'react'
 import { m } from '#/paraglide/messages.js'
 
 type Shown = {
@@ -115,18 +115,13 @@ export function Slot({
   errorId?: string
   children?: React.ReactNode
 }) {
-  const valueId = useId()
   const body = (
     <>
       <span className="w-24 shrink-0 pt-px text-sm text-muted-foreground">
         {label}
       </span>
       {/* Announces what the line was read as. */}
-      <span
-        id={valueId}
-        aria-live="polite"
-        className="flex min-w-0 flex-1 flex-col gap-0.5"
-      >
+      <span aria-live="polite" className="flex min-w-0 flex-1 flex-col gap-0.5">
         <SlotValue show={show} quiet={quiet} still={fixing}>
           <span
             className={cn(
@@ -151,8 +146,6 @@ export function Slot({
         <button
           id={fixId}
           type="button"
-          aria-label={`${m.new_fix()}: ${label}`}
-          aria-describedby={valueId}
           aria-expanded={fixing}
           onClick={onFix}
           className={cn(
@@ -160,6 +153,8 @@ export function Slot({
             fixing && 'bg-accent/45',
           )}
         >
+          {/* Named by all it shows, value included, so it can be asked for by what is read on it. */}
+          <span className="sr-only">{`${m.new_fix()}: `}</span>
           {body}
           <PencilSimpleIcon
             aria-hidden

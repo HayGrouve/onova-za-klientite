@@ -103,7 +103,7 @@ function SettingsMenu() {
         )}
         <span className="truncate">{m.business_add()}</span>
       </button>
-      <LegalLinks className="mt-4 px-3 [&_a]:min-h-8 [&_ul]:text-xs" />
+      <LegalLinks nested className="mt-4 px-3 [&_a]:min-h-8 [&_ul]:text-xs" />
       <HubLink className="px-3 text-xs [&_a]:min-h-8" />
     </nav>
   )

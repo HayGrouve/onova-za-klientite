@@ -15,13 +15,12 @@ export const Route = createFileRoute('/_app/new')({
   validateSearch: (
     search: Record<string, unknown>,
   ): { clientId?: string; itemId?: string; date?: string } => ({
-    ...(typeof search.clientId === 'string'
-      ? { clientId: search.clientId }
-      : {}),
-    ...(typeof search.itemId === 'string' ? { itemId: search.itemId } : {}),
-    ...(typeof search.date === 'string' && isValidDate(search.date)
-      ? { date: search.date }
-      : {}),
+    clientId: typeof search.clientId === 'string' ? search.clientId : undefined,
+    itemId: typeof search.itemId === 'string' ? search.itemId : undefined,
+    date:
+      typeof search.date === 'string' && isValidDate(search.date)
+        ? search.date
+        : undefined,
   }),
   component: NewJobPage,
 })

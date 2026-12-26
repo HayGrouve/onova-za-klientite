@@ -621,15 +621,16 @@ function ContactRow({
   children: React.ReactNode
 }) {
   return (
-    <div className="flex items-center gap-3 px-4 py-2.5">
-      <IconComponent
-        aria-hidden
-        className="size-5 shrink-0 text-muted-foreground"
-      />
-      <div className="flex min-w-0 flex-col">
-        <dt className="text-xs text-muted-foreground">{label}</dt>
-        <dd className="min-w-0">{children}</dd>
-      </div>
+    // Only dt and dd may sit in a dl's row, so the icon hangs beside them from the dt.
+    <div className="relative flex flex-col py-2.5 pr-4 pl-12">
+      <dt className="text-xs text-muted-foreground">
+        <IconComponent
+          aria-hidden
+          className="absolute top-1/2 left-4 size-5 -translate-y-1/2"
+        />
+        {label}
+      </dt>
+      <dd className="min-w-0">{children}</dd>
     </div>
   )
 }
