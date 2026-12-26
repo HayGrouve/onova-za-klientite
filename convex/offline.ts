@@ -1,6 +1,7 @@
 import { v } from 'convex/values'
-import { addDays, isValidDate, sofiaTimeToUtc } from '../shared/dates'
+import { isValidDate } from '../shared/dates'
 import { CLIENT_LIST_MAX } from '../shared/search'
+import { isOpenGroup } from '../shared/stages'
 import type { Doc } from './_generated/dataModel'
 import { businessQuery } from './lib/auth'
 import { fail } from './lib/errors'
@@ -11,6 +12,7 @@ import {
   workerJobsIn,
   workerJobsOwing,
 } from './lib/scope'
+import { UPCOMING_DAYS, visitsFromToday } from './lib/todayData'
 
 const MAX_JOBS = 300
 
@@ -62,19 +64,16 @@ export const snapshot = businessQuery({
 
     const visibleJobs = [...jobs, ...unpaidDone]
 
-    const from = sofiaTimeToUtc(today, 0, 0)
-    const to = sofiaTimeToUtc(addDays(today, 8), 0, 0)
-    const appointments = (
-      await ctx.db
-        .query('appointments')
-        .withIndex('by_business_start', (q) =>
-          q.eq('businessId', business._id).gte('start', from).lt('start', to),
-        )
-        .collect()
-    ).filter((item) => item.cancelledAt === undefined)
     const visibleAppointments = []
-    for (const item of appointments) {
+    for (const item of await visitsFromToday(
+      ctx,
+      business._id,
+      today,
+      UPCOMING_DAYS,
+    )) {
       const job = item.jobId ? await ctx.db.get('jobs', item.jobId) : null
+      // A finished job's leftover visits stay off Today (D61), here as well.
+      if (job && !isOpenGroup(job.stageGroup)) continue
       if (seesAppointment(ctx.member, item, job)) visibleAppointments.push(item)
     }
     // The first clients by name, then those of the jobs kept, so a job never
@@ -135,6 +134,7 @@ export const snapshot = businessQuery({
         _id: item._id,
         jobId: item.jobId,
         start: item.start,
+        end: item.end,
         allDay: item.allDay,
         label: item.label,
       })),

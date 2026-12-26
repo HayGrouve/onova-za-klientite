@@ -2,7 +2,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import webpush from 'web-push'
 import { api, internal } from './_generated/api'
-import { collectDueSummaries } from './lib/summary'
+import type { MutationCtx } from './_generated/server'
+import { dueSummaries, takeSummary } from './lib/summary'
+import { addDays, sofiaTimeToUtc } from '../shared/dates'
 import { STRANGER, setupBusiness, setupConvex, getDoc } from './test.setup'
 import type { TestBusiness, TestConvex } from './test.setup'
 
@@ -40,6 +42,22 @@ async function nextSummaryAt(t: TestConvex, b: TestBusiness) {
   const members = await t.run((ctx) => ctx.db.query('memberships').collect())
   return members.find((member) => member.businessId === b.businessId)
     ?.nextSummaryAt
+}
+
+/** What the cron does, member by member, without sending. */
+async function collectDueSummaries(ctx: MutationCtx, now: number) {
+  const messages = []
+  for (const membershipId of await dueSummaries(ctx, now)) {
+    const message = await takeSummary(ctx, membershipId, now)
+    if (message) messages.push(message)
+  }
+  return messages
+}
+
+/** The cron, and the sends it schedules. */
+async function runCron(t: TestConvex) {
+  await t.mutation(internal.push.runDueSummaries, {})
+  await t.finishAllScheduledFunctions(() => {})
 }
 
 async function subscribedBusiness(now = '2026-10-25T10:00:00Z') {
@@ -484,7 +502,7 @@ describe('runDueSummaries', () => {
     await b.owner.mutation(api.push.subscribe, sub(2))
     await seedDay(t, b)
     at('2026-10-26T05:31:00Z')
-    await t.mutation(internal.push.runDueSummaries, {})
+    await runCron(t)
     const rows = await t.run((ctx) =>
       ctx.db.query('pushSubscriptions').collect(),
     )
@@ -496,5 +514,113 @@ describe('runDueSummaries', () => {
     expect(enqueueAction.mock.calls[0][2].body).toBe(
       'Срещи: 1 · Закъснели: 1 · Напомняния: 1',
     )
+  })
+
+  it('sends once when the cron runs again, even before the first run’s sends', async () => {
+    const { t, b } = await subscribedBusiness()
+    await seedDay(t, b)
+    at('2026-10-26T05:31:00Z')
+    // Both runs find the member due; the second send finds them handled.
+    await t.mutation(internal.push.runDueSummaries, {})
+    await t.mutation(internal.push.runDueSummaries, {})
+    await t.finishAllScheduledFunctions(() => {})
+    await runCron(t)
+    expect(enqueueAction).toHaveBeenCalledTimes(1)
+  })
+
+  describe('with Convex’s limit on what one transaction reads', () => {
+    const DUE = '2026-10-26T05:30:00Z'
+    const TODAY = '2026-10-26'
+
+    /**
+     * Copies of a business with due members, one device each, one visit today
+     * and `perDay` on each of the 31 days before it.
+     */
+    async function shops(
+      limit: number,
+      list: Array<{ members: number; perDay: number }>,
+    ) {
+      at('2026-10-26T05:31:00Z')
+      const t = setupConvex({ documentsRead: limit })
+      await setupBusiness(t)
+      for (const [shop, { members, perDay }] of list.entries()) {
+        await t.run(async (ctx) => {
+          const strip = <T extends { _id: unknown; _creationTime: number }>({
+            _id,
+            _creationTime,
+            ...fields
+          }: T) => fields
+          const business = (await ctx.db.query('businesses').first())!
+          const member = (await ctx.db.query('memberships').first())!
+          const user = (await ctx.db.get('users', member.userId))!
+          const businessId = await ctx.db.insert('businesses', strip(business))
+          for (let n = 0; n < members; n++) {
+            const userId = await ctx.db.insert('users', {
+              ...strip(user),
+              clerkUserId: `user_${shop}_${n}`,
+            })
+            await ctx.db.insert('memberships', {
+              ...strip(member),
+              businessId,
+              userId,
+              nextSummaryAt: Date.parse(DUE),
+            })
+            await ctx.db.insert('pushSubscriptions', {
+              userId,
+              ...sub(shop * 1000 + n),
+            })
+          }
+          for (let back = 0; back <= 31; back++) {
+            const start = sofiaTimeToUtc(addDays(TODAY, -back), 9, 0)
+            for (let n = 0; n < (back === 0 ? 1 : perDay); n++) {
+              await ctx.db.insert('appointments', {
+                businessId,
+                start,
+                allDay: false,
+                assigneeIds: [],
+              })
+            }
+          }
+        })
+      }
+      return t
+    }
+    const stillDue = (t: TestConvex) =>
+      t.run(async (ctx) => (await dueSummaries(ctx, Date.now())).length)
+
+    it.each([
+      { limit: 32_000, shopCount: 1, members: 20, perDay: 60 },
+      // A tenth of 100 businesses and of Convex's 32,000, to stay quick.
+      { limit: 3_200, shopCount: 10, members: 1, perDay: 11 },
+    ])(
+      'reaches everyone: businesses $shopCount, members $members, visits a day $perDay',
+      async ({ limit, shopCount, members, perDay }) => {
+        const shop = { members, perDay }
+        const t = await shops(limit, Array<typeof shop>(shopCount).fill(shop))
+        await runCron(t)
+        expect(enqueueAction).toHaveBeenCalledTimes(shopCount * members)
+        expect(await stillDue(t)).toBe(0)
+      },
+      60_000,
+    )
+
+    it('one over it fails alone, and is moved on once it is stale', async () => {
+      const t = await shops(200, [
+        { members: 1, perDay: 10 },
+        { members: 1, perDay: 1 },
+      ])
+      const failed = vi.spyOn(console, 'error').mockImplementation(() => {})
+      await runCron(t)
+      expect(enqueueAction).toHaveBeenCalledTimes(1)
+      expect(await stillDue(t)).toBe(1)
+
+      // Past the stale limit nothing is counted, so it can't fail any more.
+      at('2026-10-26T08:31:00Z')
+      await runCron(t)
+      expect(enqueueAction).toHaveBeenCalledTimes(1)
+      expect(await stillDue(t)).toBe(0)
+      expect(failed).toHaveBeenCalled()
+      failed.mockRestore()
+    })
   })
 })

@@ -1,6 +1,7 @@
+import { LONGEST_STRETCH_DAYS } from '../../shared/calendar'
 import { addDays, sofiaTimeToUtc } from '../../shared/dates'
-import { arrangeToday } from '../../shared/today'
-import type { Doc } from '../_generated/dataModel'
+import { arrangeToday, isVisitOn } from '../../shared/today'
+import type { Doc, Id } from '../_generated/dataModel'
 import type { QueryCtx } from '../_generated/server'
 import {
   isWorker,
@@ -28,6 +29,38 @@ export type TodayWanted = {
 }
 
 /**
+ * The visits of `today` and the `days` after it, by start and without the
+ * cancelled: also one that started earlier and still runs today (`isVisitOn`).
+ * For those it reads back as far as the calendar does (D144). What a Worker
+ * may see is up to the caller.
+ */
+export async function visitsFromToday(
+  ctx: QueryCtx,
+  businessId: Id<'businesses'>,
+  today: string,
+  days: number,
+) {
+  const dayStart = sofiaTimeToUtc(today, 0, 0)
+  const appointments = await ctx.db
+    .query('appointments')
+    .withIndex('by_business_start', (q) =>
+      q
+        .eq('businessId', businessId)
+        .gte(
+          'start',
+          sofiaTimeToUtc(addDays(today, -LONGEST_STRETCH_DAYS), 0, 0),
+        )
+        .lt('start', sofiaTimeToUtc(addDays(today, days + 1), 0, 0)),
+    )
+    .collect()
+  return appointments.filter(
+    (item) =>
+      item.cancelledAt === undefined &&
+      (item.start >= dayStart || isVisitOn(item, today)),
+  )
+}
+
+/**
  * Everything Today lists, as records and already arranged: a job is under
  * one reason only (`arrangeToday`). The Today screen and the morning push
  * both read it, so their numbers cannot drift apart (Q17, D89). What a
@@ -45,29 +78,20 @@ export async function collectToday(
   wanted: TodayWanted,
 ) {
   const businessId = business._id
-  const dayStart = sofiaTimeToUtc(today, 0, 0)
-  const tomorrowStart = sofiaTimeToUtc(addDays(today, 1), 0, 0)
-  const rangeEnd = wanted.rest
-    ? sofiaTimeToUtc(addDays(today, UPCOMING_DAYS + 1), 0, 0)
-    : tomorrowStart
-  const appointments = await ctx.db
-    .query('appointments')
-    .withIndex('by_business_start', (q) =>
-      q
-        .eq('businessId', businessId)
-        .gte('start', dayStart)
-        .lt('start', rangeEnd),
-    )
-    .collect()
+  const appointments = await visitsFromToday(
+    ctx,
+    businessId,
+    today,
+    wanted.rest ? UPCOMING_DAYS : 0,
+  )
   const todays: TodayVisit[] = []
   const upcoming: TodayVisit[] = []
   for (const appointment of appointments) {
-    if (appointment.cancelledAt !== undefined) continue
     const job = appointment.jobId
       ? ((await ctx.db.get('jobs', appointment.jobId)) ?? undefined)
       : undefined
     if (!seesAppointment(member, appointment, job ?? null)) continue
-    if (appointment.start < tomorrowStart) todays.push({ appointment, job })
+    if (isVisitOn(appointment, today)) todays.push({ appointment, job })
     else upcoming.push({ appointment, job })
   }
 
