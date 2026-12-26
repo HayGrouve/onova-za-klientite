@@ -28,7 +28,12 @@ import { signInReturnUrl } from '#/lib/safe-redirect'
 import { removeStartText } from '#/lib/start-text'
 import { m } from '#/paraglide/messages.js'
 
-export const Route = createFileRoute('/_app')({ component: SignedInLayout })
+export const Route = createFileRoute('/_app')({
+  component: SignedInLayout,
+  // An error of the shell itself goes up to the root's error screen; one of a
+  // page is shown in the shell (`defaultErrorComponent`).
+  errorComponent: false,
+})
 
 function ProfileError() {
   return (

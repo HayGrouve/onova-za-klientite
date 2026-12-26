@@ -1,46 +1,44 @@
-import { useEffect } from 'react'
-import { toast } from 'sonner'
-import { m } from '#/paraglide/messages.js'
+import { useEffect, useState } from 'react'
+import { useHeldReload } from '#/hooks/use-held-reload'
+import { setWaitingVersion } from '#/lib/new-version'
 
 /**
  * Registers `/sw.js` in production builds. A new version waits until the
- * person taps the update action instead of taking over silently (ADR 0010).
+ * person takes it from the notice in the shell (`ReloadNotice`) instead of
+ * taking over silently (ADR 0010). Once it has, in this tab or another, the
+ * page reloads, or offers to while something is unsaved.
  */
 export function ServiceWorkerRegister() {
+  const [replaced, setReplaced] = useState(false)
+  useHeldReload(replaced, 'version')
+
   useEffect(() => {
     if (!import.meta.env.PROD || !('serviceWorker' in navigator)) return
+    const { serviceWorker } = navigator
 
-    const offerUpdate = (worker: ServiceWorker) => {
-      toast(m.update_available(), {
-        duration: Infinity,
-        action: {
-          label: m.update_reload(),
-          onClick: () => worker.postMessage({ type: 'SKIP_WAITING' }),
-        },
-      })
+    // On a first visit the worker takes over a page that already runs its
+    // version, so only a change from one worker to another needs a reload.
+    let controlled = serviceWorker.controller !== null
+    const onControllerChange = () => {
+      if (controlled) {
+        setWaitingVersion(null)
+        setReplaced(true)
+      }
+      controlled = true
     }
+    serviceWorker.addEventListener('controllerchange', onControllerChange)
 
-    let reloading = false
-    navigator.serviceWorker.addEventListener('controllerchange', () => {
-      if (reloading) return
-      reloading = true
-      window.location.reload()
-    })
-
-    navigator.serviceWorker
+    serviceWorker
       .register('/sw.js')
       .then((registration) => {
-        if (registration.waiting && navigator.serviceWorker.controller) {
-          offerUpdate(registration.waiting)
+        if (registration.waiting && serviceWorker.controller) {
+          setWaitingVersion(registration.waiting)
         }
         registration.addEventListener('updatefound', () => {
           const worker = registration.installing
           worker?.addEventListener('statechange', () => {
-            if (
-              worker.state === 'installed' &&
-              navigator.serviceWorker.controller
-            ) {
-              offerUpdate(worker)
+            if (worker.state === 'installed' && serviceWorker.controller) {
+              setWaitingVersion(worker)
             }
           })
         })
@@ -48,6 +46,8 @@ export function ServiceWorkerRegister() {
       .catch(() => {
         // Best effort: the app works online without a service worker.
       })
+    return () =>
+      serviceWorker.removeEventListener('controllerchange', onControllerChange)
   }, [])
 
   return null

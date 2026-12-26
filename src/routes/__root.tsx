@@ -128,7 +128,7 @@ function RootLayout() {
 
 function RootError({ error }: ErrorComponentProps) {
   useEffect(removeStartText, [])
-  return <ErrorView error={error} />
+  return <ErrorView error={error} root />
 }
 
 function RootDocument({ children }: { children: React.ReactNode }) {

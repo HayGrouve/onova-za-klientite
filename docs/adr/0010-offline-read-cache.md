@@ -17,6 +17,7 @@ The design doc says: view offline, edit online. Today's jobs, client contacts an
     - it passes Clerk, Convex and `/_serverFn/*` straight through.
   - `vite-plugin-pwa` is not used, because it doesn't support the Vite Environment API that Start builds on ([vite-plugin-pwa#786](https://github.com/vite-pwa/vite-plugin-pwa/pull/786)).
   - A new service worker shows "Има нова версия" instead of taking over silently.
+  - Amended (D142): the notice stands in the page, not in a toast. A tab reloads when one worker replaces another, not on the first visit, and not while something is unsaved. The version also covers the response headers, because the worker keeps the shell with its CSP.
 - **Data:**
   - One Convex query, `offline.snapshot`, returns what must survive a basement: today's and open jobs with their details, and clients with contacts.
   - The client writes its latest result to IndexedDB (`idb-keyval`), keyed by user, and wipes it on sign-out.
