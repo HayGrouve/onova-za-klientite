@@ -3,10 +3,13 @@ import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ReloadNotice } from '#/components/offline/reload-notice'
+import {
+  FallbackReloadNotice,
+  ReloadNotice,
+} from '#/components/offline/reload-notice'
 import { ServiceWorkerRegister } from '#/components/service-worker-register'
 import { useUnsaved } from '#/hooks/use-unsaved'
-import { setWaitingVersion } from '#/lib/new-version'
+import { setVersionWaiting } from '#/lib/new-version'
 import { m } from '#/paraglide/messages.js'
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
@@ -31,11 +34,13 @@ function Form({ unsaved }: { unsaved: boolean }) {
   return null
 }
 
-const render = (unsaved = false) =>
+// The shell brings a notice of its own; without it the root's stands in.
+const render = (unsaved = false, shell = true) =>
   act(async () =>
     root.render(
       <>
-        <ReloadNotice />
+        <FallbackReloadNotice />
+        {shell && <ReloadNotice />}
         <Form unsaved={unsaved} />
         <ServiceWorkerRegister />
       </>,
@@ -61,6 +66,7 @@ beforeEach(() => {
   container = Object.assign(new EventTarget(), {
     controller: fakeWorker('activated'),
     register: vi.fn(async () => registration),
+    getRegistration: async () => registration,
   })
   vi.stubGlobal('navigator', { onLine: true, serviceWorker: container })
   root = createRoot(document.body.appendChild(document.createElement('div')))
@@ -68,7 +74,7 @@ beforeEach(() => {
 
 afterEach(() => {
   act(() => root.unmount())
-  setWaitingVersion(null)
+  setVersionWaiting(false)
   document.body.innerHTML = ''
   vi.unstubAllEnvs()
   vi.unstubAllGlobals()
@@ -80,7 +86,7 @@ describe('a new version that waits', () => {
     const worker = (registration.waiting = fakeWorker('installed'))
     await render()
     expect(document.body.textContent).toContain(m.update_available())
-    act(() => button(m.update_reload())!.click())
+    await act(async () => button(m.update_reload())!.click())
     expect(worker.postMessage).toHaveBeenCalledWith({ type: 'SKIP_WAITING' })
     expect(reload).not.toHaveBeenCalled()
     await takeOver()
@@ -100,6 +106,50 @@ describe('a new version that waits', () => {
       next.dispatchEvent(new Event('statechange'))
     })
     expect(document.body.textContent).toContain(m.update_available())
+  })
+})
+
+describe('taking a version', () => {
+  it('goes for the one that waits now, not the one it was offered for', async () => {
+    const old = (registration.waiting = fakeWorker('installed'))
+    await render()
+    old.state = 'redundant'
+    registration.waiting = null
+    const next = (registration.installing = fakeWorker('installing'))
+    await act(async () => button(m.update_reload())!.click())
+    expect(button(m.update_reload())!.disabled).toBe(true)
+    registration.waiting = next
+    registration.installing = null
+    await act(async () => {
+      next.state = 'installed'
+      next.dispatchEvent(new Event('statechange'))
+    })
+    expect(next.postMessage).toHaveBeenCalledWith({ type: 'SKIP_WAITING' })
+    expect(old.postMessage).not.toHaveBeenCalled()
+  })
+})
+
+describe('where the notice shows', () => {
+  const notices = () => document.querySelectorAll('[role=status]')
+
+  it('is once in the shell, and once without it', async () => {
+    registration.waiting = fakeWorker('installed')
+    await render(false, false)
+    expect(notices()).toHaveLength(1)
+    expect(notices()[0].className).toContain('fixed')
+    await render(false, true)
+    expect(notices()).toHaveLength(1)
+    expect(notices()[0].className).not.toContain('fixed')
+    // The shell fails: its notice goes with it.
+    await render(false, false)
+    expect(notices()).toHaveLength(1)
+    await act(async () => button(m.update_reload())!.click())
+    expect(registration.waiting.postMessage).toHaveBeenCalledOnce()
+  })
+
+  it('shows nothing when no version waits', async () => {
+    await render(false, false)
+    expect(document.body.textContent).toBe('')
   })
 })
 

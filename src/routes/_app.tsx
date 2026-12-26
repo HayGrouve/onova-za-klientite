@@ -21,6 +21,8 @@ import { CenteredMessage } from '#/components/centered-message'
 import { StartPage } from '#/components/start-page'
 import { PushKeeper } from '#/components/push-keeper'
 import { Button } from '#/components/ui/button'
+import { Spinner } from '#/components/ui/spinner'
+import { useReloadToNewest } from '#/hooks/use-reload-to-newest'
 import { ViewerProvider } from '#/hooks/use-viewer'
 import { errorCode } from '#/lib/errors'
 import { wipeSnapshots } from '#/lib/offline-store'
@@ -36,10 +38,12 @@ export const Route = createFileRoute('/_app')({
 })
 
 function ProfileError() {
+  const { loading, reloadToNewest } = useReloadToNewest()
   return (
     <CenteredMessage role="alert">
       <p>{m.error_profile()}</p>
-      <Button size="xl" onClick={() => window.location.reload()}>
+      <Button size="xl" disabled={loading} onClick={reloadToNewest}>
+        {loading && <Spinner data-icon="inline-start" />}
         {m.error_retry()}
       </Button>
     </CenteredMessage>

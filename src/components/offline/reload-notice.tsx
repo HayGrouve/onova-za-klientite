@@ -5,13 +5,14 @@ import {
   XIcon,
 } from '@phosphor-icons/react'
 import { cn } from 'cn'
-import { useSyncExternalStore } from 'react'
+import { useLayoutEffect, useState, useSyncExternalStore } from 'react'
 import { Button } from '#/components/ui/button'
+import { Spinner } from '#/components/ui/spinner'
 import {
-  activateVersion,
-  setWaitingVersion,
-  subscribeWaitingVersion,
-  waitingVersion,
+  isVersionWaiting,
+  setVersionWaiting,
+  subscribeVersionWaiting,
+  takeNewVersion,
 } from '#/lib/new-version'
 import { reloadOffer, subscribeReload } from '#/lib/reload-hold'
 import { m } from '#/paraglide/messages.js'
@@ -24,12 +25,53 @@ export function useReloadOffered() {
   return useOffer() === 'connection'
 }
 
+// The notices that have a place of their own on the screen now.
+let placed = 0
+const placedListeners = new Set<() => void>()
+function place(change: 1 | -1) {
+  placed += change
+  placedListeners.forEach((listener) => listener())
+}
+function subscribePlaced(listener: () => void) {
+  placedListeners.add(listener)
+  return () => placedListeners.delete(listener)
+}
+
 /**
- * The connection hangs, or a new version has taken over, while something is
- * unsaved: the person decides when to reload. Shown by the shell, and again
- * inside a sheet, which covers the page.
+ * Asks the person to reload, or offers a new version. Shown by the shell and
+ * the saved copy, in the page, and again inside a sheet, which covers the page.
  */
 export function ReloadNotice({ className }: { className?: string }) {
+  useLayoutEffect(() => {
+    place(1)
+    return () => place(-1)
+  }, [])
+  return <Notice className={className} />
+}
+
+/**
+ * The same notice where nothing else shows it: the start page, the spinner and
+ * the error screens. A version that can't start must still offer the one that
+ * fixes it. These screens keep their content in the middle, so it lies over
+ * their empty top and moves nothing.
+ */
+export function FallbackReloadNotice() {
+  const elsewhere = useSyncExternalStore(
+    subscribePlaced,
+    () => placed > 0,
+    () => true,
+  )
+  if (elsewhere) return null
+  return (
+    <Notice className="fixed inset-x-0 top-[calc(0.5rem+env(safe-area-inset-top))] z-50 mx-auto mb-0 w-[calc(100%-2rem)] max-w-md shadow-lg" />
+  )
+}
+
+/**
+ * The connection hangs, or a new version has taken over, while something is
+ * unsaved: the person decides when to reload.
+ */
+function Notice({ className }: { className?: string }) {
   const offer = useOffer()
   if (!offer) return <NewVersionNotice className={className} />
   const IconComponent =
@@ -65,12 +107,13 @@ export function ReloadNotice({ className }: { className?: string }) {
  * that time (D142). A sheet is no place to stop for it.
  */
 function NewVersionNotice({ className }: { className?: string }) {
-  const worker = useSyncExternalStore(
-    subscribeWaitingVersion,
-    waitingVersion,
-    () => null,
+  const waiting = useSyncExternalStore(
+    subscribeVersionWaiting,
+    isVersionWaiting,
+    () => false,
   )
-  if (!worker) return null
+  const [taking, setTaking] = useState(false)
+  if (!waiting) return null
   return (
     <div
       role="status"
@@ -84,8 +127,13 @@ function NewVersionNotice({ className }: { className?: string }) {
       <Button
         type="button"
         className="h-11 rounded-xl"
-        onClick={() => activateVersion(worker)}
+        disabled={taking}
+        onClick={() => {
+          setTaking(true)
+          void takeNewVersion().finally(() => setTaking(false))
+        }}
       >
+        {taking && <Spinner data-icon="inline-start" />}
         {m.update_reload()}
       </Button>
       <Button
@@ -93,7 +141,7 @@ function NewVersionNotice({ className }: { className?: string }) {
         variant="ghost"
         aria-label={m.close()}
         className="size-11 rounded-xl"
-        onClick={() => setWaitingVersion(null)}
+        onClick={() => setVersionWaiting(false)}
       >
         <XIcon />
       </Button>

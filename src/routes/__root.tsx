@@ -9,6 +9,7 @@ import { AppProviders } from '#/integrations/providers'
 import { loadLastSnapshot } from '#/lib/offline-store'
 import type { SavedSnapshot } from '#/lib/offline-store'
 import { ErrorView } from '#/components/error-view'
+import { FallbackReloadNotice } from '#/components/offline/reload-notice'
 import { OfflineStartPage } from '#/components/start-page'
 import { ServiceWorkerRegister } from '#/components/service-worker-register'
 import { Toaster } from '#/components/ui/sonner'
@@ -140,7 +141,10 @@ function RootDocument({ children }: { children: React.ReactNode }) {
         <HeadContent />
       </head>
       <body>
-        <IconContext.Provider value={ICONS}>{children}</IconContext.Provider>
+        <IconContext.Provider value={ICONS}>
+          <FallbackReloadNotice />
+          {children}
+        </IconContext.Provider>
         {/* On a phone a toast takes the bottom nav's place while it shows
             (--toast-bottom), where the thumb is: it covers no page button and
             never the header's search and business switcher. Errors go to the

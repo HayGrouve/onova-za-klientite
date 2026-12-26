@@ -3,30 +3,25 @@
  * one and waits until the person takes it: from the notice (`ReloadNotice`),
  * or by trying again on a page the old version can no longer load.
  */
-let waiting: ServiceWorker | null = null
+let waiting = false
 const listeners = new Set<() => void>()
 
-/** The version the notice offers, or null: none is there, or it was put away. */
-export function waitingVersion(): ServiceWorker | null {
+/** Whether the notice offers one: false when none is there, or it was put away. */
+export function isVersionWaiting(): boolean {
   return waiting
 }
 
-export function setWaitingVersion(worker: ServiceWorker | null) {
-  waiting = worker
+export function setVersionWaiting(next: boolean) {
+  waiting = next
   listeners.forEach((listener) => listener())
 }
 
-export function subscribeWaitingVersion(listener: () => void): () => void {
+export function subscribeVersionWaiting(listener: () => void): () => void {
   listeners.add(listener)
   return () => listeners.delete(listener)
 }
 
-/** Lets a waiting version take over. Every open tab hears `controllerchange`. */
-export function activateVersion(worker: ServiceWorker) {
-  worker.postMessage({ type: 'SKIP_WAITING' })
-}
-
-/** How long "try again" waits for a new version before it reloads without one. */
+/** How long taking a new version may last before the person gets an answer. */
 export const NEW_VERSION_LIMIT_MS = 10_000
 
 /** Resolves once the worker is past the given states. */
@@ -52,8 +47,22 @@ async function takeNewest() {
   }
   const worker = registration.waiting
   if (!worker) return
-  activateVersion(worker)
+  worker.postMessage({ type: 'SKIP_WAITING' })
   await past(worker, ['installed', 'activating'])
+}
+
+/**
+ * Lets the newest version take over: the one that waits now, or the one being
+ * installed, or one the server has. Every open tab hears `controllerchange`
+ * and reloads itself (`ServiceWorkerRegister`).
+ */
+export async function takeNewVersion() {
+  await Promise.race([
+    takeNewest().catch(() => {
+      // No signal, or the worker's file didn't come: this version goes on.
+    }),
+    new Promise((resolve) => setTimeout(resolve, NEW_VERSION_LIMIT_MS)),
+  ])
 }
 
 /**
@@ -62,11 +71,6 @@ async function takeNewest() {
  * when it takes too long, it is a plain reload, once.
  */
 export async function reloadToNewest() {
-  await Promise.race([
-    takeNewest().catch(() => {
-      // No signal, or the worker's file didn't come: the reload is all we have.
-    }),
-    new Promise((resolve) => setTimeout(resolve, NEW_VERSION_LIMIT_MS)),
-  ])
+  await takeNewVersion()
   window.location.reload()
 }

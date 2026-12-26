@@ -139,11 +139,12 @@ describe('an error on one page', () => {
 })
 
 describe('an error of the shell itself', () => {
-  it('reaches the root error screen, which reloads', async () => {
+  it('reaches the root error screen, which reloads into the newest version', async () => {
     failure.shell = new Error('boom')
     await open()
     expect(text()).toBe(`root ${m.error_title()}${m.error_retry()}`)
     await act(async () => button().click())
-    expect(reload).toHaveBeenCalledOnce()
+    expect(reloadToNewest).toHaveBeenCalledOnce()
+    expect(button().disabled).toBe(true)
   })
 })

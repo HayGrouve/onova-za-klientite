@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react'
 import { useHeldReload } from '#/hooks/use-held-reload'
-import { setWaitingVersion } from '#/lib/new-version'
+import { setVersionWaiting } from '#/lib/new-version'
 
 /**
  * Registers `/sw.js` in production builds. A new version waits until the
- * person takes it from the notice in the shell (`ReloadNotice`) instead of
- * taking over silently (ADR 0010). Once it has, in this tab or another, the
+ * person takes it from the notice (`ReloadNotice`) instead of taking over
+ * silently (ADR 0010). Once it has, in this tab or another, the
  * page reloads, or offers to while something is unsaved.
  */
 export function ServiceWorkerRegister() {
@@ -21,7 +21,7 @@ export function ServiceWorkerRegister() {
     let controlled = serviceWorker.controller !== null
     const onControllerChange = () => {
       if (controlled) {
-        setWaitingVersion(null)
+        setVersionWaiting(false)
         setReplaced(true)
       }
       controlled = true
@@ -32,13 +32,13 @@ export function ServiceWorkerRegister() {
       .register('/sw.js')
       .then((registration) => {
         if (registration.waiting && serviceWorker.controller) {
-          setWaitingVersion(registration.waiting)
+          setVersionWaiting(true)
         }
         registration.addEventListener('updatefound', () => {
           const worker = registration.installing
           worker?.addEventListener('statechange', () => {
             if (worker.state === 'installed' && serviceWorker.controller) {
-              setWaitingVersion(worker)
+              setVersionWaiting(true)
             }
           })
         })
