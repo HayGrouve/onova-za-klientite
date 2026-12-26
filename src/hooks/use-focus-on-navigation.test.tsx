@@ -8,11 +8,14 @@ import {
   createRouter,
 } from '@tanstack/react-router'
 import type { AnyRouter } from '@tanstack/react-router'
-import { act } from 'react'
+import { act, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { useFocusOnNavigation } from './use-focus-on-navigation'
+import {
+  HEADING_WAIT_MS,
+  useFocusOnNavigation,
+} from './use-focus-on-navigation'
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
 
@@ -30,6 +33,13 @@ function Shell() {
   )
 }
 
+let load: () => void
+function Loading() {
+  const [loaded, setLoaded] = useState(false)
+  load = () => setLoaded(true)
+  return loaded ? <h1 id="page-title">loaded</h1> : <button id="wait" />
+}
+
 const rootRoute = createRootRoute({ component: Shell })
 const at = (path: string, component: () => React.ReactNode) =>
   createRoute({ getParentRoute: () => rootRoute, path, component })
@@ -44,8 +54,14 @@ const settings = createRoute({
   ),
 })
 const routeTree = rootRoute.addChildren([
-  at('/', () => <button id="row" />),
-  at('/list', () => <p>list</p>),
+  at('/', () => (
+    <>
+      <h1 id="page-title">home</h1>
+      <button id="row" />
+    </>
+  )),
+  at('/list', () => <h1 id="page-title">list</h1>),
+  at('/loading', Loading),
   at('/search', () => <input autoFocus />),
   at('/asks', () => (
     <div role="dialog">
@@ -107,6 +123,31 @@ describe('useFocusOnNavigation', () => {
     await go('/list')
     expect(focused()).toBe('MAIN')
     focusing.mockRestore()
+  })
+
+  it('waits for the heading of a page that is still loading', async () => {
+    focus('row')
+    await go('/loading')
+    expect(focused()).toBe('BODY')
+    await act(async () => load())
+    expect(focused()).toBe('MAIN')
+  })
+
+  it('does not take the focus back when the person moved it meanwhile', async () => {
+    await go('/loading')
+    focus('nav')
+    await act(async () => load())
+    expect(document.activeElement!.id).toBe('nav')
+  })
+
+  it('goes to a page that never gets a heading after a while', async () => {
+    vi.useFakeTimers()
+    act(() => router.history.push('/loading'))
+    await act(() => vi.advanceTimersByTimeAsync(HEADING_WAIT_MS - 100))
+    expect(focused()).toBe('BODY')
+    await act(() => vi.advanceTimersByTimeAsync(200))
+    expect(focused()).toBe('MAIN')
+    vi.useRealTimers()
   })
 
   it('leaves a field or a sheet the page focused itself', async () => {
