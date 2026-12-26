@@ -145,7 +145,10 @@ export function SetupWizard({
 
   return (
     // A wide screen puts the live form and the questions side by side.
-    <main className="flex h-dvh flex-col bg-muted lg:flex-row lg:items-center lg:justify-center lg:gap-8 lg:p-8">
+    <main
+      tabIndex={-1}
+      className="flex h-dvh flex-col bg-muted outline-none lg:flex-row lg:items-center lg:justify-center lg:gap-8 lg:p-8"
+    >
       <h1 className="sr-only">{m.setup_heading()}</h1>
       <Stopwatch startedAt={startedAt} stoppedAt={reviewedAt} />
       <div className="flex min-h-0 flex-1 flex-col lg:max-h-full lg:max-w-2xl">

@@ -38,6 +38,8 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '#/components/ui/dropdown-menu'
+import { askThenLeave } from '#/hooks/use-discard-guard'
+import { useFocusOnNavigation } from '#/hooks/use-focus-on-navigation'
 import { useViewer } from '#/hooks/use-viewer'
 import { useOffline } from '#/hooks/use-connection'
 import { OfflineBanner } from '#/components/offline/offline-banner'
@@ -53,7 +55,7 @@ import { akauntUrl } from '#/lib/env'
 import { initials } from '#/lib/initials'
 import { wipeSnapshots } from '#/lib/offline-store'
 import { dropPushOnSignOut } from '#/lib/push'
-import { isShortcut, shortcutBlockedAt } from '#/lib/shortcuts'
+import { inOpenLayer, isShortcut, shortcutBlockedAt } from '#/lib/shortcuts'
 import { m } from '#/paraglide/messages.js'
 
 type NavEntry = { to: LinkProps['to']; icon: Icon; label: string }
@@ -105,6 +107,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const reloadOffered = useReloadOffered()
   const nav = useNavEntries()
   useShortcuts()
+  useFocusOnNavigation()
 
   // Setup and "+" are full-screen flows of their own.
   if (pathname === '/setup' || pathname === '/new') {
@@ -129,6 +132,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <main
             id="main"
             tabIndex={-1}
+            aria-labelledby="page-title"
             className="flex flex-1 flex-col pb-[calc(6rem+env(safe-area-inset-bottom))] outline-none lg:px-4 lg:pt-6 lg:pb-12"
           >
             {/* Keyed by the address, so each page fades in when it opens. */}
@@ -183,15 +187,15 @@ const SEARCH_SHORTCUT = MAC ? '⌘K' : 'Ctrl K'
 const NEW_JOB_SHORTCUT = 'N'
 
 /**
- * Keys for a desktop: Ctrl+K (⌘K on a Mac) opens search from anywhere, as in
- * most desktop apps, and a plain N starts a new job, unless someone is typing
- * or a dialog or menu is open.
+ * Keys for a desktop: Ctrl+K (⌘K on a Mac) opens search, as in most desktop
+ * apps, and a plain N starts a new job, unless someone is typing. Neither does
+ * anything while a dialog or menu is open.
  */
 function useShortcuts() {
   const navigate = useNavigate()
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (isShortcut(event, 'k', true)) {
+      if (isShortcut(event, 'k', true) && !inOpenLayer(event.target)) {
         event.preventDefault()
         void navigate({ to: '/search' })
       } else if (
@@ -368,9 +372,11 @@ export function BusinessSwitcher() {
 
   const switchTo = (businessId: string) => {
     if (businessId === business._id) return
-    void runChange(() =>
-      setActive({ businessId: businessId as Id<'businesses'> }),
-    ).then((switched) => {
+    // The page's unsaved form is asked about before anything changes.
+    void askThenLeave(async () => {
+      const switched = await runChange(() =>
+        setActive({ businessId: businessId as Id<'businesses'> }),
+      )
       if (switched.done) void navigate({ to: '/' })
     })
   }

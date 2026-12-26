@@ -69,7 +69,10 @@ export function SettingsPage({
           <CaretLeftIcon className="size-4" />
           {m.settings_back()}
         </Link>
-        <h1 className="text-2xl font-semibold tracking-tight text-balance">
+        <h1
+          id="page-title"
+          className="text-2xl font-semibold tracking-tight text-balance"
+        >
           {title}
         </h1>
         {help && <p className="text-sm text-muted-foreground">{help}</p>}
