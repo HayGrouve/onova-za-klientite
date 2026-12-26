@@ -9,6 +9,7 @@ import {
 } from '@phosphor-icons/react'
 import { cn } from 'cn'
 import { useState } from 'react'
+import { ReloadNotice } from '#/components/offline/reload-notice'
 import { EmptyState } from '#/components/page'
 import { StageBadge } from '#/components/stage-badge'
 import { Button, buttonVariants } from '#/components/ui/button'
@@ -142,6 +143,7 @@ export function OfflineApp({ saved }: { saved: SavedSnapshot | null }) {
             {m.offline_updated({ when: SAVED.format(saved.savedAt) })}
           </span>
         </div>
+        <ReloadNotice className="mx-0 mt-1 mb-0" />
       </header>
 
       <main className="flex flex-1 flex-col">

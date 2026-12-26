@@ -204,10 +204,14 @@ function app() {
         caches.open(ASSET_CACHE).then(async (cache) => {
           const cached = await cache.match(request, { ignoreVary: true })
           if (cached) return cached
-          const response = await fetch(request)
-          const type = response.headers.get('content-type') || ''
+          const isHtml = (answer) =>
+            (answer.headers.get('content-type') || '').startsWith('text/html')
+          let response = await fetch(request)
           // A missing file can come back as the HTML shell: never keep that.
-          if (response.ok && !type.startsWith('text/html')) {
+          // The browser's own cache may have, for good, so ask past it once:
+          // a rollback brings the file back under the same name.
+          if (isHtml(response)) response = await fetch(request, { cache: 'reload' })
+          if (response.ok && !isHtml(response)) {
             event.waitUntil(cache.put(request, response.clone()))
           }
           return response
