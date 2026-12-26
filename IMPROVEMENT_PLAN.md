@@ -26,7 +26,7 @@ The app was driven in a browser against the repo's own Convex functions and seed
 - `кухня, 1,200` is 1 €; `кухня, 3,400, капаро 1,000` is 3 € with a 1 € deposit; `1.200 €` is no price (lines 58, 319).
 - `утре 9ч`, `утре в 9 часа`, `20.10.2026 г.`, `до 20.10.` stay in the title and set no date (lines 142-200).
 
-Accept when: each line above reads as a person means it; a segment that is only an amount beats a trailing number in the title; no existing parser test changes its expectation; `маса, 5, 200` (with a space) isn't joined.
+Accept when: each line above reads as a person means it; a segment that is only an amount beats a smaller trailing number in the title (narrowed after review: beating any number read `шкаф 300, доставка, 30` as 30 €, which production reads as 300 €), and any number after an address label; no existing parser test changes its expectation; `маса, 5, 200` (with a space) isn't joined.
 
 ### 2. "Спри повтарянето" doesn't stop the series; repeats drift over DST (impact 5, effort 2, risk low)
 
