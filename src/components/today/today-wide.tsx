@@ -10,7 +10,7 @@ import { Panel, PanelList } from '#/components/panel'
 import { StageBadge } from '#/components/stage-badge'
 import { AfterList, NowBlock, TodayLede } from '#/components/today/today-queue'
 import { useViewer } from '#/hooks/use-viewer'
-import { formatDay } from '#/i18n/dates'
+import { formatDay, formatVisitTime } from '#/i18n/dates'
 import { m } from '#/paraglide/messages.js'
 import { dateInSofia, monthOf } from '../../../shared/dates'
 import { formatMoney } from '../../../shared/money'
@@ -24,12 +24,6 @@ type AppointmentRow = TodayData['appointments'][number]
 type Queue = ReturnType<
   typeof todayQueue<AppointmentRow, JobRowData, TodayData['reminders'][number]>
 >
-
-const TIME = new Intl.DateTimeFormat('bg-BG', {
-  hour: 'numeric',
-  minute: '2-digit',
-  timeZone: 'Europe/Sofia',
-})
 
 /**
  * Today on a wide screen: the same queue as the phone (D119), with the
@@ -127,7 +121,7 @@ function Schedule({ data, today }: { data: TodayData; today: string }) {
         <DayHeading>{formatDay(today, today)}</DayHeading>
         <PanelList>
           {data.appointments.map((item) => (
-            <AgendaRow key={item._id} item={item} today={today} />
+            <AgendaRow key={item._id} item={item} day={today} today={today} />
           ))}
           {data.appointments.length === 0 && (
             <ListNote>
@@ -140,7 +134,7 @@ function Schedule({ data, today }: { data: TodayData; today: string }) {
             <DayHeading>{formatDay(day, today)}</DayHeading>
             <PanelList>
               {items.map((item) => (
-                <AgendaRow key={item._id} item={item} today={today} />
+                <AgendaRow key={item._id} item={item} day={day} today={today} />
               ))}
             </PanelList>
           </div>
@@ -158,8 +152,16 @@ function DayHeading({ children }: { children: React.ReactNode }) {
   )
 }
 
-/** One appointment in the schedule: its time, the job, label and client, the stage. */
-function AgendaRow({ item, today }: { item: AppointmentRow; today: string }) {
+/** One appointment under its `day`: its time, the job, label and client, the stage. */
+function AgendaRow({
+  item,
+  day,
+  today,
+}: {
+  item: AppointmentRow
+  day: string
+  today: string
+}) {
   const { job } = item
   if (!job) return null
   const late = isJobLate(job, today)
@@ -172,7 +174,7 @@ function AgendaRow({ item, today }: { item: AppointmentRow; today: string }) {
         className="relative flex items-center gap-4 pressable py-3 pr-4 pl-4"
       >
         <span className="w-14 shrink-0 text-sm font-semibold tabular-nums">
-          {item.allDay ? m.all_day() : TIME.format(item.start)}
+          {formatVisitTime(item, day, today, true)}
         </span>
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           {/* The title keeps clear of the stage in the corner, unless the
