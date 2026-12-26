@@ -635,7 +635,45 @@ describe('parseLine: thousands and decimals', () => {
     expect(parse('кухня, 1,2000').priceCents).toBe(100)
   })
 
+  it.each<[string, string, number]>([
+    ['брава ет.3,450', 'брава ет.3', 450],
+    ['брава ет. 3,450', 'брава ет. 3', 450],
+    ['брава ап.12,80', 'брава ап.12', 80],
+    ['гуми R16,320', 'гуми R16', 320],
+    ['шкаф 60х200,450', 'шкаф 60х200', 450],
+    ['шкаф 60,250', 'шкаф 60', 250],
+    ['климатик 12,800', 'климатик 12', 800],
+    ['кухня 12,500', 'кухня', 12500],
+    ['кухня, 12,500', 'кухня', 12500],
+    ['кухня, 12,350', 'кухня', 12350],
+    ['къща, 120,000 €', 'къща', 120000],
+  ])('a size and its price are two numbers: "%s"', (line, title, euros) => {
+    const parsed = parse(line)
+    expect(parsed.title).toBe(title)
+    expect(parsed.priceCents).toBe(euros * 100)
+  })
+
+  it('a price and the payment after it are two numbers', () => {
+    for (const [line, price, received] of [
+      ['Петър,шкаф,950,300 капаро', 950, 300],
+      ['Петър,шкаф,950,300 платено', 950, 300],
+      ['Петър,шкаф,950,500 аванс', 950, 500],
+      ['Петър,шкаф,1,200,300 капаро', 1200, 300],
+      ['Петър,шкаф,120,100 в брой', 120, 100],
+    ] as const) {
+      const parsed = parse(line)
+      expect(parsed.title, line).toBe('шкаф')
+      expect(parsed.priceCents, line).toBe(price * 100)
+      expect(parsed.depositCents ?? parsed.paid?.cents, line).toBe(
+        received * 100,
+      )
+    }
+  })
+
   it('a comma right after a phone, a date or a time separates', () => {
+    const hour = parse('шкаф, утре в 9,450')
+    expect(hour.date?.time).toEqual({ hour: 9, minute: 0 })
+    expect(hour.priceCents).toBe(45000)
     for (const line of [
       'Петър 0899 111 222,300',
       'Петър, 0899 111 222,300',
@@ -685,10 +723,17 @@ describe('parseLine: thousands and decimals', () => {
             currency
           // "5.10" is the fifth of October before it is an amount.
           fc.pre(parseDate(amount, TODAY) === null)
-          const parsed = parse(`кухня, ${amount}, капаро ${amount}`)
-          expect(parsed.priceCents).toBe(euros * 100 + (cents ?? 0))
-          expect(parsed.depositCents).toBe(parsed.priceCents)
-          expect(parsed.title).toBe('кухня')
+          // From 100,000 up a comma needs the currency: "950,300" is two amounts.
+          fc.pre(thousands !== ',' || euros < 100_000 || currency !== '')
+          const total = euros * 100 + (cents ?? 0)
+          const price = parse(`кухня, ${amount}`)
+          expect(price.priceCents).toBe(total)
+          expect(price.title).toBe('кухня')
+          // After "капаро" that is so from 10,000 up.
+          fc.pre(thousands !== ',' || euros < 10_000)
+          const deposit = parse(`кухня, 5 €, капаро ${amount}`)
+          expect(deposit.depositCents).toBe(total)
+          expect(deposit.title).toBe('кухня')
         },
       ),
     )
@@ -706,6 +751,7 @@ describe('parseLine: an amount of its own beats a number in the title', () => {
     ['ремонт ул. Шипка 5, капаро 20, 80', 'ремонт ул. Шипка 5', 8000],
     ['профилактика 2026, 80', 'профилактика 2026', 8000],
     ['брава ет. 3, 450 утре', 'брава ет. 3', 45000],
+    ['брава ет. 3, 450 не е платено', 'брава ет. 3', 45000],
     ['брава ет. 3, утре 450', 'брава ет. 3', 45000],
     ['брава ет. 3 утре, 450', 'брава ет. 3', 45000],
     ['брава ет. 3, 450 капаро 100', 'брава ет. 3', 45000],
@@ -730,7 +776,14 @@ describe('parseLine: an amount of its own beats a number in the title', () => {
     expect(parsed.title).toBe('маса, 3')
   })
 
-  it('a number after the client’s name stays with it', () => {
+  it('a number after a client’s name still finds the client', () => {
+    const parsed = parse('Иван Петров 2, брава, 60')
+    expect(parsed.client).toEqual({ kind: 'existing', id: 'ivan' })
+    expect(parsed.title).toBe('брава, 2')
+    expect(parsed.priceCents).toBe(6000)
+  })
+
+  it('a number after a new name stays with it', () => {
     const parsed = parse('Блок 5, брава, 80')
     expect(parsed.client).toEqual({ kind: 'new', name: 'Блок 5' })
     expect(parsed.priceCents).toBe(8000)
@@ -833,8 +886,6 @@ describe('parseLine: not paid yet', () => {
     'не е платено капаро',
     'още не е платено капаро',
     'капаро не е платено',
-    'не е платено капаро 20',
-    'капаро 20 не е платено',
   ]
 
   it.each(PHRASES)('"%s" is no payment and no part of the title', (phrase) => {
@@ -867,10 +918,118 @@ describe('parseLine: not paid yet', () => {
     }
   })
 
-  it('a deposit is still a deposit next to it', () => {
-    const parsed = parse('ремонт, не е платено 60, капаро 20')
+  // [line, title, price, deposit, paid]
+  it.each<[string, string, number | null, number | null, number | null]>([
+    [
+      'кухня 3400, капаро 1000, не е платено 2400',
+      'кухня, не е платено 2400',
+      3400,
+      1000,
+      null,
+    ],
+    [
+      'кухня 3400, платено 1000, не е платено 2400',
+      'кухня, не е платено 2400',
+      3400,
+      null,
+      1000,
+    ],
+    [
+      'кухня 3400 капаро 1000 не е платено 2400',
+      'кухня не е платено 2400',
+      3400,
+      1000,
+      null,
+    ],
+    [
+      'кухня, 3400, капаро 1000 не е платено 2400',
+      'кухня, не е платено 2400',
+      3400,
+      1000,
+      null,
+    ],
+    [
+      'кухня, 3400, капаро 1000 неплатени 2400',
+      'кухня, неплатени 2400',
+      3400,
+      1000,
+      null,
+    ],
+    [
+      'ремонт 60, 40 платено, 20 не е платено',
+      'ремонт, 20 не е платено',
+      60,
+      null,
+      40,
+    ],
+    [
+      'труд 80 платено, части 40 не е платено',
+      'труд, части 40 не е платено',
+      80,
+      null,
+      80,
+    ],
+    ['ремонт 60 платено 40 не е платено', 'ремонт', 60, null, 40],
+    [
+      'кухня 3400, не е платено 2400',
+      'кухня, не е платено 2400',
+      3400,
+      null,
+      null,
+    ],
+    ['ремонт, 60 €, платено 40,20 не е платено', 'ремонт', 60, null, 40.2],
+    [
+      'ремонт, не е платено 60, капаро 20',
+      'ремонт, не е платено 60',
+      null,
+      20,
+      null,
+    ],
+  ])(
+    'next to other money it is what remains, and stays in the title: "%s"',
+    (line, title, price, deposit, paid) => {
+      const cents = (euros: number | null) =>
+        euros === null ? null : Math.round(euros * 100)
+      const parsed = parse(line)
+      expect(parsed.title).toBe(title)
+      expect(parsed.priceCents).toBe(cents(price))
+      expect(parsed.depositCents).toBe(cents(deposit))
+      expect(parsed.paid?.cents ?? null).toBe(cents(paid))
+    },
+  )
+
+  it.each(['не е платено капаро 20', 'капаро 20 не е платено'])(
+    'the amount of an unpaid deposit stays to be seen: "%s"',
+    (phrase) => {
+      const parsed = parse(`ремонт, 60, ${phrase}`)
+      expect(parsed.priceCents).toBe(6000)
+      expect(parsed.depositCents).toBeNull()
+      expect(parsed.title).toBe(`ремонт, ${phrase}`)
+    },
+  )
+
+  it.each([
+    'не е платено изцяло',
+    'клиентът не е платил',
+    'остатъкът не е платен',
+    'частта не е платена',
+    'ще бъде платено',
+    'ще бъде платено в брой',
+    'трябва да е платено',
+    'дали е платено',
+  ])('"%s" is no payment, and stays whole in the title', (phrase) => {
+    const parsed = parse(`ремонт, 60, ${phrase}`)
+    expect(parsed.paid).toBeNull()
+    expect(parsed.depositCents).toBeNull()
     expect(parsed.priceCents).toBe(6000)
-    expect(parsed.depositCents).toBe(2000)
+    expect(parsed.title).toBe(`ремонт, ${phrase}`)
+    const owed = parse(`ремонт, ${phrase} 60`)
+    expect(owed.paid).toBeNull()
+    expect(owed.priceCents).toBe(6000)
+  })
+
+  it('"ремонт не е платено" is only about the money', () => {
+    expect(parse('ремонт не е платено, 60').title).toBe('ремонт')
   })
 
   it('"в брой" is then how it will be paid, not that it was', () => {
@@ -900,6 +1059,57 @@ describe('parseLine: read as it is typed (D118)', () => {
     for (let end = 0; end <= line.length; end++) {
       expect(() => parse(line.slice(0, end))).not.toThrow()
     }
+  })
+
+  it('every number typed ends up in a field or in the title', () => {
+    const amount = fc.integer({ min: 100, max: 9999 }).map(String)
+    const money = fc
+      .tuple(amount, fc.constantFrom('', ' €', ' лв'))
+      .map((pair) => pair.join(''))
+    const phrase = fc.constantFrom(
+      ...['капаро', 'аванс', 'платено', 'платих', 'в брой', 'остават'],
+      ...['не е платено', 'още не е платено', 'неплатени', 'ще бъде платено'],
+      ...['не е платено капаро', 'клиентът не е платил', 'капаро не е платено'],
+      ...['шкаф', 'брава ет.', 'Петър', 'Иван Петров', 'утре', 'в петък', '№'],
+      ...['0899 111 222', '0888 123 456', '20.10', '5.11', '012'],
+    )
+    fc.assert(
+      fc.property(
+        fc.array(
+          fc.tuple(fc.oneof(phrase, money), fc.constantFrom(' ', ', ')),
+          {
+            minLength: 1,
+            maxLength: 8,
+          },
+        ),
+        (words) => {
+          const line = words.map((pair) => pair.join('')).join('')
+          // A second phone names a second client, who is offered too.
+          fc.pre(line.split(/08\d\d/).length < 3)
+          const parsed = parse(line)
+          const { client, date } = parsed
+          const seen = [
+            parsed.title,
+            client?.kind === 'new' ? client.name : '',
+            // Offered next to the client the phone belongs to.
+            parsed.typedName ?? '',
+            parsed.phone ?? '',
+            date?.time ? `${date.time.hour}.${date.time.minute}` : '',
+            date?.date.split('-').reverse().map(Number).join('.') ?? '',
+            ...[parsed.priceCents, parsed.depositCents, parsed.paid?.cents].map(
+              (cents) =>
+                cents ? `${cents / 100} | ${(cents / 100).toFixed(2)}` : '',
+            ),
+          ].join(' | ')
+          // "5 200" can be one amount, so only the digits are looked for.
+          const digits = seen.replace(/\s/g, '')
+          for (const number of line.match(/\d+(?:\.\d+)?/g) ?? []) {
+            expect(digits, line).toContain(number)
+          }
+        },
+      ),
+      { numRuns: 1000 },
+    )
   })
 
   it('no line throws, and none makes up money', () => {
