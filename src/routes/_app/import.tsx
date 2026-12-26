@@ -19,8 +19,9 @@ import type { ImportRow, Table } from '../../../shared/import'
 
 export const Route = createFileRoute('/_app/import')({
   // Where the person came from, to offer the way back at the end.
-  validateSearch: (search: Record<string, unknown>): { from?: 'settings' } =>
-    search.from === 'settings' ? { from: 'settings' } : {},
+  validateSearch: (search: Record<string, unknown>): { from?: 'settings' } => ({
+    from: search.from === 'settings' ? 'settings' : undefined,
+  }),
   staticData: { layout: 'wide' },
   component: ImportPage,
 })

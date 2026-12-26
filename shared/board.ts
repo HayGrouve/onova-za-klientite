@@ -87,11 +87,10 @@ export type JobFilterSearch = { q?: string; owing?: true; due?: 'month' }
 export function parseFilterSearch(
   search: Record<string, unknown>,
 ): JobFilterSearch {
-  const q = textParam(search.q)
   return {
-    ...(q !== undefined && { q }),
-    ...(search.owing === true && { owing: true as const }),
-    ...(search.due === 'month' && { due: 'month' as const }),
+    q: textParam(search.q),
+    owing: search.owing === true ? true : undefined,
+    due: search.due === 'month' ? 'month' : undefined,
   }
 }
 

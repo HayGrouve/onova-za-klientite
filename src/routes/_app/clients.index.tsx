@@ -43,13 +43,10 @@ import type { SortSearch } from '../../../shared/sort'
 type ClientsSearch = { q?: string } & SortSearch<ClientSortKey>
 
 export const Route = createFileRoute('/_app/clients/')({
-  validateSearch: (search: Record<string, unknown>): ClientsSearch => {
-    const q = textParam(search.q)
-    return {
-      ...(q !== undefined && { q }),
-      ...parseSortSearch(search, CLIENT_SORT_KEYS),
-    }
-  },
+  validateSearch: (search: Record<string, unknown>): ClientsSearch => ({
+    q: textParam(search.q),
+    ...parseSortSearch(search, CLIENT_SORT_KEYS),
+  }),
   staticData: { layout: 'wide' },
   component: ClientsPage,
 })

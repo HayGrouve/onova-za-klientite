@@ -59,12 +59,14 @@ type JobsSearch = {
   SortSearch<JobSortKey>
 
 export const Route = createFileRoute('/_app/jobs/')({
+  // Unknown values are set to undefined, not left out: the router would keep
+  // what was typed, and the page would open a tab that doesn't exist.
   validateSearch: (search: Record<string, unknown>): JobsSearch => ({
-    ...(search.group === 'all' ||
-    STAGE_GROUPS.includes(search.group as StageGroup)
-      ? { group: search.group as StageGroup | 'all' }
-      : {}),
-    ...(search.view === 'table' && { view: 'table' as const }),
+    group:
+      search.group === 'all'
+        ? 'all'
+        : STAGE_GROUPS.find((group) => group === search.group),
+    view: search.view === 'table' ? 'table' : undefined,
     ...parseFilterSearch(search),
     ...parseSortSearch(search, JOB_SORT_KEYS),
   }),
@@ -114,9 +116,10 @@ function WideJobsPage() {
     <>
       <div className="flex flex-wrap items-center gap-3 pr-4">
         <PageTitle>{words.job.plural}</PageTitle>
+        {/* 5% of ink, no more: muted text on this track needs its 4.5:1. */}
         <nav
           aria-label={m.jobs_view()}
-          className="mb-1 flex h-10 items-center rounded-full bg-foreground/6 p-1"
+          className="mb-1 flex h-10 items-center rounded-full bg-foreground/5 p-1"
         >
           <ViewLink
             view="board"
@@ -261,7 +264,7 @@ function JobsList({
           onValueChange={(value) => setSearch({ group: value as typeof group })}
           className="w-full gap-0 lg:w-auto"
         >
-          <TabsList className="w-full rounded-full bg-foreground/6 group-data-horizontal/tabs:h-11 lg:w-auto lg:min-w-120 lg:self-start">
+          <TabsList className="w-full rounded-full bg-foreground/5 group-data-horizontal/tabs:h-11 lg:w-auto lg:min-w-120 lg:self-start">
             {STAGE_GROUPS.map((key) => (
               <TabsTrigger
                 key={key}

@@ -24,12 +24,14 @@ export const Route = createFileRoute('/_app/')({
   validateSearch: (
     search: Record<string, unknown>,
   ): { month?: string; day?: string } => ({
-    ...(typeof search.month === 'string' && isValidMonth(search.month)
-      ? { month: search.month }
-      : {}),
-    ...(typeof search.day === 'string' && isValidDate(search.day)
-      ? { day: search.day }
-      : {}),
+    month:
+      typeof search.month === 'string' && isValidMonth(search.month)
+        ? search.month
+        : undefined,
+    day:
+      typeof search.day === 'string' && isValidDate(search.day)
+        ? search.day
+        : undefined,
   }),
   component: TodayPage,
 })

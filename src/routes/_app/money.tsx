@@ -49,10 +49,12 @@ import { telHref } from '../../../shared/phone-format'
 
 export const Route = createFileRoute('/_app/money')({
   // The month is in the address, so Back returns to the month that was open.
-  validateSearch: (search: Record<string, unknown>): { month?: string } =>
-    typeof search.month === 'string' && isValidMonth(search.month)
-      ? { month: search.month }
-      : {},
+  validateSearch: (search: Record<string, unknown>): { month?: string } => ({
+    month:
+      typeof search.month === 'string' && isValidMonth(search.month)
+        ? search.month
+        : undefined,
+  }),
   staticData: { layout: 'wide' },
   component: MoneyPage,
 })

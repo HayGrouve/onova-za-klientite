@@ -15,11 +15,10 @@ type NewClientSearch = { name?: string; phone?: string }
 
 export const Route = createFileRoute('/_app/clients/new')({
   // Search with no results offers a client started from what was typed.
-  validateSearch: (search: Record<string, unknown>): NewClientSearch => {
-    const name = textParam(search.name)
-    const phone = textParam(search.phone)
-    return { ...(name && { name }), ...(phone && { phone }) }
-  },
+  validateSearch: (search: Record<string, unknown>): NewClientSearch => ({
+    name: textParam(search.name),
+    phone: textParam(search.phone),
+  }),
   component: NewClientPage,
 })
 

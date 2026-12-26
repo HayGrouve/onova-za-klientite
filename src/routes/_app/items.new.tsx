@@ -16,7 +16,7 @@ export const Route = createFileRoute('/_app/items/new')({
     search: Record<string, unknown>,
   ): { clientId: string; jobId?: string } => ({
     clientId: typeof search.clientId === 'string' ? search.clientId : '',
-    ...(typeof search.jobId === 'string' ? { jobId: search.jobId } : {}),
+    jobId: typeof search.jobId === 'string' ? search.jobId : undefined,
   }),
   component: NewItemPage,
 })
