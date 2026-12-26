@@ -164,12 +164,10 @@ export async function parseCsv(bytes: Uint8Array): Promise<Table> {
 
 // ------------------------------------------------------------------ columns
 
-/** Lower case, letters and digits only, one space between words: "Телефон1" → "телефон 1". */
+/** Lower case, letters and digits only, one space between words. */
 function foldHeader(header: string): string {
   return header
     .toLowerCase()
-    .replace(/№/g, ' номер ')
-    .replace(/(\p{L})(?=\d)/gu, '$1 ')
     .split(/[^\p{L}\p{N}]+/u)
     .filter(Boolean)
     .join(' ')
@@ -194,9 +192,6 @@ const SYNONYMS: Array<[ColumnTarget, string[]]> = [
       'фирма',
       'име на фирма',
       'име на фирмата',
-      'наименование на фирма',
-      'наименование на фирмата',
-      'дружество',
       'компания',
       'организация',
       'company',
@@ -209,24 +204,10 @@ const SYNONYMS: Array<[ColumnTarget, string[]]> = [
     'phone',
     [
       'телефон',
-      'телефони',
-      'телефонен номер',
-      'телефонни номера',
-      'номер на телефон',
-      'служебен телефон',
-      'домашен телефон',
-      'личен телефон',
-      'контактен телефон',
-      'контактен номер',
-      'стационарен телефон',
       'тел',
-      'тлф',
-      'моб',
       'мобилен',
       'мобилен телефон',
       'мобилен номер',
-      'мобилни номера',
-      'мобилни телефони',
       'гсм',
       'gsm',
       'phone',
@@ -235,8 +216,6 @@ const SYNONYMS: Array<[ColumnTarget, string[]]> = [
       'cell',
       'cellphone',
       'telephone',
-      'contact number',
-      'contact phone',
     ],
   ],
   [
@@ -245,10 +224,7 @@ const SYNONYMS: Array<[ColumnTarget, string[]]> = [
       'имейл',
       'емейл',
       'е мейл',
-      'е майл',
-      'емайл',
       'имеил',
-      'електронна поща',
       'email',
       'e mail',
       'mail',
@@ -279,13 +255,9 @@ const SYNONYMS: Array<[ColumnTarget, string[]]> = [
       'име',
       'имена',
       'три имена',
-      'трите имена',
-      'наименование',
       'собствено име',
       'първо име',
       'клиент',
-      'клиенти',
-      'контрагент',
       'контакт',
       'name',
       'first name',
@@ -299,27 +271,111 @@ const SYNONYMS: Array<[ColumnTarget, string[]]> = [
   ],
 ]
 
-/**
- * A header as it sounds and as it looks: one typed in Latin ("Telefon"), or
- * with a Latin letter left in it ("E-мейл", "Hаименование"), is still known.
- */
+// Learned later, or typed in Latin ("Telefon") or with a Latin letter left in
+// ("E-мейл", "Hаименование"). They only take what no column above has taken.
+const MORE_SYNONYMS: Array<[ColumnTarget, string[]]> = [
+  [
+    'company',
+    ['наименование на фирма', 'наименование на фирмата', 'дружество'],
+  ],
+  [
+    'phone',
+    [
+      'телефони',
+      'телефонен номер',
+      'телефонни номера',
+      'номер на телефон',
+      'служебен телефон',
+      'служебен тел',
+      'домашен телефон',
+      'личен телефон',
+      'личен gsm',
+      'втори телефон',
+      'контактен телефон',
+      'контактен номер',
+      'стационарен телефон',
+      'тлф',
+      'моб',
+      'мобилни номера',
+      'мобилни телефони',
+      'home phone',
+      'work phone',
+      'business phone',
+    ],
+  ],
+  ['email', ['е майл', 'емайл', 'електронна поща']],
+  [
+    'name',
+    [
+      'трите имена',
+      'клиенти',
+      'контрагент',
+      'име на контрагент',
+      'контрагент име',
+      'наименование',
+      'наименование на клиент',
+      'наименование на клиента',
+      'наименование на контрагент',
+      'наименование на контрагента',
+    ],
+  ],
+]
+
+/** A header as it sounds and as it looks. */
 const headerFolds = [transliterate, plateFold]
 
-// "Клиент №", "Контрагент ЕИК": what a client or company is known by elsewhere, not the name.
-const CODE = /(?:^| )(?:номер|код|еик|булстат|егн|ддс|id|code|number)(?: |$)/
+/** "Телефон1" → "Телефон 1", "Телефонен №" → "Телефонен номер". */
+const spelledOut = (header: string) =>
+  header.replace(/№/g, ' номер ').replace(/(\p{L})(?=\d)/gu, '$1 ')
 
-function targetOf(header: string): ColumnTarget {
-  const folded = foldHeader(header)
-  // "Фирма / ЕИК" holds both, so the name is there.
-  const isCode = CODE.test(folded) && !/[/,(]/.test(header)
+const startsWith = (header: string, word: string) =>
+  `${header} `.startsWith(`${word} `)
+
+const WHO = new Set(
+  'клиент контрагент фирма дружество client customer company'
+    .split(' ')
+    .map(transliterate),
+)
+const CODES = new Set(
+  'номер код еик булстат егн ддс id code number no'
+    .split(' ')
+    .map(transliterate),
+)
+
+/**
+ * "Клиент №", "Контрагент ЕИК": what a client or company is known by
+ * elsewhere, not the name. "Фирма / ЕИК" and "Клиент код и име" hold both.
+ */
+function isCode(header: string): boolean {
+  if (/[/,(+&]|\s[-–]\s/.test(header)) return false
+  const [who, ...rest] = transliterate(foldHeader(spelledOut(header))).split(
+    ' ',
+  )
+  return WHO.has(who) && rest.length > 0 && rest.every((w) => CODES.has(w))
+}
+
+/** What a header says, and whether it says so in the words known from the start. */
+function targetOf(header: string): { target: ColumnTarget; sure: boolean } {
+  if (isCode(header)) return { target: 'extra', sure: false }
+  const plain = foldHeader(header)
   for (const [target, words] of SYNONYMS) {
-    if (isCode && (target === 'name' || target === 'company')) continue
-    const known = headerFolds.some((fold) =>
-      words.some((word) => `${fold(folded)} `.startsWith(`${fold(word)} `)),
-    )
-    if (known) return target
+    if (words.some((word) => startsWith(plain, word)))
+      return { target, sure: true }
   }
-  return 'extra'
+  const folded = foldHeader(spelledOut(header))
+  for (const [target, words] of [...MORE_SYNONYMS, ...SYNONYMS]) {
+    // A name is the whole header: "Наименование на стоката" is no client.
+    const whole = ['name', 'lastName', 'company'].includes(target)
+    const known = headerFolds.some((fold) =>
+      words.some((word) =>
+        whole
+          ? fold(folded) === fold(word)
+          : startsWith(fold(folded), fold(word)),
+      ),
+    )
+    if (known) return { target, sure: false }
+  }
+  return { target: 'extra', sure: false }
 }
 
 /**
@@ -327,17 +383,25 @@ function targetOf(header: string): ColumnTarget {
  * A column nobody knows is `extra`: the mapping screen offers it as a field
  * but skips it until the person opts in (`firstChoice`). Name, last name,
  * company, e-mail, address and note take one column each (the first), phone
- * five.
+ * five. A header that is less sure takes what is left, and never the name
+ * when there is a company column: next to "Фирма", "Наименование" is as
+ * likely the goods.
  */
 export function detectTargets(headers: readonly string[]): ColumnTarget[] {
+  const guesses = headers.map(targetOf)
+  const found = headers.map((): ColumnTarget => 'extra')
   const used = new Map<ColumnTarget, number>()
-  return headers.map((header) => {
-    const target = targetOf(header)
-    if (target === 'extra') return target
-    const count = used.get(target) ?? 0
-    used.set(target, count + 1)
-    return count >= (target === 'phone' ? MAX_PHONES : 1) ? 'extra' : target
-  })
+  for (const sure of [true, false]) {
+    if (!sure && used.has('company')) used.set('name', 1)
+    guesses.forEach((guess, col) => {
+      if (guess.sure !== sure || guess.target === 'extra') return
+      const count = used.get(guess.target) ?? 0
+      if (count >= (guess.target === 'phone' ? MAX_PHONES : 1)) return
+      used.set(guess.target, count + 1)
+      found[col] = guess.target
+    })
+  }
+  return found
 }
 
 /** What the mapping screen's choice for a column starts with when it is an existing field. */

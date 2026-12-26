@@ -184,6 +184,7 @@ describe('detectTargets', () => {
 
   it.each([
     'Телефонен номер',
+    'Телефонен №',
     'Телефони',
     'Телефонни номера',
     'Телефон1',
@@ -200,7 +201,10 @@ describe('detectTargets', () => {
     'Номер на телефон',
     'Telefon',
     'Phone number',
-    'Contact number',
+    'Личен GSM',
+    'Служебен тел.',
+    'Втори телефон',
+    'Home Phone',
   ])('%s is a phone', (header) => {
     expect(detect(header)).toEqual(['phone'])
   })
@@ -260,8 +264,53 @@ describe('detectTargets', () => {
       'name',
     ])
     expect(detect('Фирма ЕИК', 'Фирма')).toEqual(['extra', 'company'])
-    // Both in one column: the name is in it.
-    expect(detect('Фирма / ЕИК')).toEqual(['company'])
+  })
+
+  it.each([
+    ['Име и ЕГН', 'name'],
+    ['Име и номер', 'name'],
+    ['Име и телефонен номер', 'name'],
+    ['Име №', 'name'],
+    ['Клиент код и име', 'name'],
+    ['Клиент (код)', 'name'],
+    ['Клиент и номер', 'name'],
+    ['Name and ID', 'name'],
+    ['Фирма / ЕИК', 'company'],
+    ['Фирма, ЕИК', 'company'],
+    ['Фирма и ЕИК', 'company'],
+  ])('%s holds the name too', (header, target) => {
+    expect(detect(header)).toEqual([target])
+  })
+
+  it('goods do not take the place of the client', () => {
+    expect(
+      detect('Дата', 'Наименование на стоката', 'Клиент', 'Телефон'),
+    ).toEqual(['extra', 'extra', 'name', 'phone'])
+    expect(detect('Наименование на услугата', 'Име на клиента')).toEqual([
+      'extra',
+      'name',
+    ])
+    expect(detect('Наименование', 'Количество', 'Клиент')).toEqual([
+      'extra',
+      'extra',
+      'name',
+    ])
+    expect(detect('Наименование', 'Фирма')).toEqual(['extra', 'company'])
+    expect(detect('Наименование на стоката', 'Телефон')).toEqual([
+      'extra',
+      'phone',
+    ])
+  })
+
+  it('a word learned later takes only what the first ones left', () => {
+    expect(detect('Контрагент', 'Име', 'Klient')).toEqual([
+      'extra',
+      'name',
+      'extra',
+    ])
+    expect(
+      detect('Моб.', ...Array.from({ length: 5 }, (_, i) => `Тел ${i + 1}`)),
+    ).toEqual(['extra', ...Array<ColumnTarget>(5).fill('phone')])
   })
 
   it('leaves unknown columns as extra fields', () => {
