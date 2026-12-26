@@ -1,6 +1,6 @@
 import { useConvexConnectionState } from 'convex/react'
-import { useEffect, useState, useSyncExternalStore } from 'react'
-import { isReloadHeld, offerReload, subscribeReload } from '#/lib/reload-hold'
+import { useEffect, useState } from 'react'
+import { useHeldReload } from '#/hooks/use-held-reload'
 
 const DEBOUNCE_MS = 2500
 const STUCK_RELOAD_MS = 15_000
@@ -17,7 +17,6 @@ export function useOffline() {
   const [browserOnline, setBrowserOnline] = useState(() => navigator.onLine)
   const [offline, setOffline] = useState(false)
   const [stuck, setStuck] = useState(false)
-  const held = useSyncExternalStore(subscribeReload, isReloadHeld, () => false)
 
   useEffect(() => {
     const update = () => setBrowserOnline(navigator.onLine)
@@ -48,11 +47,7 @@ export function useOffline() {
     }
   }, [browserOnline, isWebSocketConnected, hasEverConnected])
 
-  useEffect(() => {
-    if (!stuck) return
-    if (held) return offerReload()
-    window.location.reload()
-  }, [stuck, held])
+  useHeldReload(stuck, 'connection')
 
   return offline
 }

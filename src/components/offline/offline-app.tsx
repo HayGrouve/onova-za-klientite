@@ -9,27 +9,25 @@ import {
 } from '@phosphor-icons/react'
 import { cn } from 'cn'
 import { useState } from 'react'
+import { ReloadNotice } from '#/components/offline/reload-notice'
+import { EmptyState } from '#/components/page'
 import { StageBadge } from '#/components/stage-badge'
 import { Button, buttonVariants } from '#/components/ui/button'
-import { formatDay } from '#/i18n/dates'
+import { formatDay, formatVisitTime } from '#/i18n/dates'
 import type { SavedSnapshot, Snapshot } from '#/lib/offline-store'
 import { m } from '#/paraglide/messages.js'
-import { dateInSofia, todayInSofia } from '../../../shared/dates'
+import { todayInSofia } from '../../../shared/dates'
 import { isJobLate } from '../../../shared/stages'
 import { formatMoney, lineTotalCents } from '../../../shared/money'
 import { formatPhone, telHref, viberHref } from '../../../shared/phone-format'
 import { formatQuantity } from '../../../shared/quantity'
+import { arrangeToday, isVisitOn } from '../../../shared/today'
 
 type Job = Snapshot['jobs'][number]
 type Client = Snapshot['clients'][number]
-type View =
-  { tab: 'today' | 'jobs' | 'clients' } | { job: Job } | { client: Client }
+type Tab = 'today' | 'jobs' | 'clients'
+type Opened = { job: Job } | { client: Client }
 
-const TIME = new Intl.DateTimeFormat('bg-BG', {
-  hour: 'numeric',
-  minute: '2-digit',
-  timeZone: 'Europe/Sofia',
-})
 const SAVED = new Intl.DateTimeFormat('bg-BG', {
   day: 'numeric',
   month: 'numeric',
@@ -80,7 +78,9 @@ function JobLine({
  * last saved snapshot. Clerk can't load offline, so it doesn't wait for auth.
  */
 export function OfflineApp({ saved }: { saved: SavedSnapshot | null }) {
-  const [view, setView] = useState<View>({ tab: 'today' })
+  const [tab, setTab] = useState<Tab>('today')
+  // The record open over the tab. Back closes it, so the tab stays as it was.
+  const [opened, setOpened] = useState<Opened | null>(null)
   if (!saved) {
     return (
       <main className="mx-auto flex min-h-dvh max-w-md flex-col items-center justify-center gap-4 px-6 text-center">
@@ -98,9 +98,21 @@ export function OfflineApp({ saved }: { saved: SavedSnapshot | null }) {
   const clientsById = new Map(
     data.clients.map((client) => [client._id as string, client]),
   )
-  const todays = data.appointments.filter(
-    (item) => dateInSofia(item.start) === today,
-  )
+  // Once each, as on Today: a late job with a visit is under the visit (D61).
+  const arranged = arrangeToday({
+    appointments: data.appointments
+      .filter((item) => isVisitOn(item, today))
+      .map((item) => ({
+        ...item,
+        job: item.jobId ? jobsById.get(item.jobId) : undefined,
+      })),
+    upcoming: [],
+    overdue: data.jobs.filter((job) => isJobLate(job, today)),
+    dueSoon: [],
+    doneUnpaid: [],
+  })
+  const todayIsEmpty =
+    arranged.appointments.length + arranged.overdue.length === 0
   const tabs = [
     ['today', SunIcon, m.offline_today()],
     ['jobs', ClipboardTextIcon, data.words.job.plural],
@@ -110,7 +122,7 @@ export function OfflineApp({ saved }: { saved: SavedSnapshot | null }) {
     <Button
       variant="ghost"
       className="h-11 w-fit"
-      onClick={() => setView({ tab: 'today' })}
+      onClick={() => setOpened(null)}
     >
       <CaretLeftIcon data-icon="inline-start" />
       {m.offline_back()}
@@ -131,41 +143,40 @@ export function OfflineApp({ saved }: { saved: SavedSnapshot | null }) {
             {m.offline_updated({ when: SAVED.format(saved.savedAt) })}
           </span>
         </div>
+        <ReloadNotice className="mx-0 mt-1 mb-0" />
       </header>
 
       <main className="flex flex-1 flex-col">
-        {'tab' in view && (
-          <h1 className="sr-only">
-            {tabs.find(([tab]) => tab === view.tab)?.[2]}
-          </h1>
+        {!opened && (
+          <h1 className="sr-only">{tabs.find(([key]) => key === tab)?.[2]}</h1>
         )}
-        {'job' in view ? (
+        {opened && 'job' in opened ? (
           <section className="flex flex-col gap-3 px-4">
             {back}
-            <h1 className="text-2xl font-semibold">{view.job.title}</h1>
+            <h1 className="text-2xl font-semibold">{opened.job.title}</h1>
             <StageBadge
-              name={view.job.stageName}
-              group={view.job.stageGroup}
+              name={opened.job.stageName}
+              group={opened.job.stageGroup}
               className="w-fit"
             />
-            {clientsById.get(view.job.clientId) && (
+            {clientsById.get(opened.job.clientId) && (
               <button
                 type="button"
                 className="w-fit text-left font-medium text-primary"
                 onClick={() =>
-                  setView({ client: clientsById.get(view.job.clientId)! })
+                  setOpened({ client: clientsById.get(opened.job.clientId)! })
                 }
               >
-                {view.job.clientName}
+                {opened.job.clientName}
               </button>
             )}
-            {view.job.address && (
+            {opened.job.address && (
               <p className="text-sm text-muted-foreground">
-                {view.job.address}
+                {opened.job.address}
               </p>
             )}
             <ul className="flex flex-col text-sm">
-              {view.job.lines.map((line, index) => (
+              {opened.job.lines.map((line, index) => (
                 <li key={index} className="flex justify-between gap-3 py-1">
                   <span>
                     {line.description} · {formatQuantity(line.quantity)} ×{' '}
@@ -181,9 +192,9 @@ export function OfflineApp({ saved }: { saved: SavedSnapshot | null }) {
             </ul>
             <dl className="grid grid-cols-3 gap-2 text-sm">
               {[
-                [m.job_price(), view.job.priceCents],
-                [m.job_paid(), view.job.paidCents],
-                [m.job_balance(), view.job.balanceCents],
+                [m.job_price(), opened.job.priceCents],
+                [m.job_paid(), opened.job.paidCents],
+                [m.job_balance(), opened.job.balanceCents],
               ].map(([label, cents]) => (
                 <div key={label} className="rounded-2xl bg-muted p-3">
                   <dt className="text-xs text-muted-foreground">{label}</dt>
@@ -193,17 +204,17 @@ export function OfflineApp({ saved }: { saved: SavedSnapshot | null }) {
                 </div>
               ))}
             </dl>
-            {view.job.notes && (
-              <p className="text-sm whitespace-pre-wrap">{view.job.notes}</p>
+            {opened.job.notes && (
+              <p className="text-sm whitespace-pre-wrap">{opened.job.notes}</p>
             )}
           </section>
-        ) : 'client' in view ? (
+        ) : opened ? (
           <section className="flex flex-col gap-3 px-4">
             {back}
             <h1 className="text-2xl font-semibold">
-              {view.client.isNoClient ? m.no_client() : view.client.name}
+              {opened.client.isNoClient ? m.no_client() : opened.client.name}
             </h1>
-            {view.client.phones.map((phone) => (
+            {opened.client.phones.map((phone) => (
               <div key={phone} className="flex gap-2">
                 <a
                   href={telHref(phone)}
@@ -229,64 +240,70 @@ export function OfflineApp({ saved }: { saved: SavedSnapshot | null }) {
                 </a>
               </div>
             ))}
-            {view.client.email && (
-              <p className="text-sm">{view.client.email}</p>
+            {opened.client.email && (
+              <p className="text-sm">{opened.client.email}</p>
             )}
-            {view.client.address && (
-              <p className="text-sm">{view.client.address}</p>
+            {opened.client.address && (
+              <p className="text-sm">{opened.client.address}</p>
             )}
-            {view.client.note && (
+            {opened.client.note && (
               <p className="text-sm whitespace-pre-wrap text-muted-foreground">
-                {view.client.note}
+                {opened.client.note}
               </p>
             )}
           </section>
-        ) : view.tab === 'today' ? (
+        ) : tab === 'today' && todayIsEmpty ? (
+          <EmptyState
+            icon={SunIcon}
+            title={m.today_empty_title()}
+            body={m.offline_today_empty()}
+          />
+        ) : tab === 'today' ? (
           <ul className="flex flex-col">
-            {todays.map((item) => {
-              const job = item.jobId ? jobsById.get(item.jobId) : undefined
-              return (
-                <li key={item._id}>
-                  <button
-                    type="button"
-                    disabled={!job}
-                    onClick={() => job && setView({ job })}
-                    className="flex w-full items-center justify-between gap-3 rounded-2xl pressable px-4 py-3 text-left"
-                  >
-                    <span className="flex flex-col">
-                      <span className="font-medium">
-                        {job?.title ?? item.label}
-                      </span>
-                      <span className="text-sm text-muted-foreground">
-                        {job?.clientName}
-                      </span>
+            {arranged.appointments.map(({ job, ...item }) => (
+              <li key={item._id}>
+                <button
+                  type="button"
+                  disabled={!job}
+                  onClick={() => job && setOpened({ job })}
+                  className="flex w-full items-center justify-between gap-3 rounded-2xl pressable px-4 py-3 text-left"
+                >
+                  <span className="flex min-w-0 flex-col">
+                    <span className="font-medium">
+                      {job?.title ?? item.label}
                     </span>
-                    <span className="text-sm">
-                      {item.allDay ? m.all_day() : TIME.format(item.start)}
+                    <span className="text-sm text-muted-foreground">
+                      {job?.clientName}
                     </span>
-                  </button>
-                </li>
-              )
-            })}
-            {data.jobs
-              .filter((job) => isJobLate(job, today))
-              .map((job) => (
-                <JobLine
-                  key={job._id}
-                  job={job}
-                  today={today}
-                  onOpen={() => setView({ job })}
-                />
-              ))}
+                    {job?.dueDate && isJobLate(job, today) && (
+                      <span className="text-sm font-medium text-destructive">
+                        {m.late_since({ date: formatDay(job.dueDate, today) })}
+                      </span>
+                    )}
+                  </span>
+                  <span className="shrink-0 text-sm">
+                    {formatVisitTime(item, today, today, true)}
+                  </span>
+                </button>
+              </li>
+            ))}
+            {arranged.overdue.map((job) => (
+              <JobLine
+                key={job._id}
+                job={job}
+                today={today}
+                onOpen={() => setOpened({ job })}
+              />
+            ))}
           </ul>
-        ) : view.tab === 'jobs' ? (
+        ) : tab === 'jobs' ? (
           <ul className="flex flex-col">
             {data.jobs.map((job) => (
               <JobLine
                 key={job._id}
                 job={job}
                 today={today}
-                onOpen={() => setView({ job })}
+                onOpen={() => setOpened({ job })}
               />
             ))}
           </ul>
@@ -296,7 +313,7 @@ export function OfflineApp({ saved }: { saved: SavedSnapshot | null }) {
               <li key={client._id}>
                 <button
                   type="button"
-                  onClick={() => setView({ client })}
+                  onClick={() => setOpened({ client })}
                   className="flex w-full flex-col rounded-2xl pressable px-4 py-3 text-left"
                 >
                   <span className="font-medium">
@@ -319,17 +336,18 @@ export function OfflineApp({ saved }: { saved: SavedSnapshot | null }) {
         className="fixed inset-x-0 bottom-0 border-t bg-background"
       >
         <div className="mx-auto grid max-w-lg grid-cols-3 px-1 pt-2 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
-          {tabs.map(([tab, Icon, label]) => (
+          {tabs.map(([key, Icon, label]) => (
             <button
-              key={tab}
+              key={key}
               type="button"
-              aria-current={
-                'tab' in view && view.tab === tab ? 'page' : undefined
-              }
-              onClick={() => setView({ tab })}
+              aria-current={!opened && tab === key ? 'page' : undefined}
+              onClick={() => {
+                setTab(key)
+                setOpened(null)
+              }}
               className={cn(
                 'flex min-h-12 flex-col items-center gap-1 rounded-xl text-xs transition-colors outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50',
-                'tab' in view && view.tab === tab
+                !opened && tab === key
                   ? 'font-medium text-foreground'
                   : 'text-muted-foreground',
               )}

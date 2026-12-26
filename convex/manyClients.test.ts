@@ -72,7 +72,15 @@ describe('more clients than a list loads', () => {
 
     const find = (query: string) =>
       owner.query(api.clients.search, { businessId, query })
-    for (const query of ['Яна', 'yana bor', '0888 123 456', '0899765432']) {
+    for (const query of [
+      'Яна',
+      'yana bor',
+      '0888 123 456',
+      '0899765432',
+      '0899-765-432',
+      '(0888) 123 456',
+      '00359888123456',
+    ]) {
       const found = await find(query)
       expect(found.map((client) => client._id)).toEqual([clientId])
     }

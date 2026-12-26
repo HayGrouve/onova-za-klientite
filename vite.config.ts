@@ -79,9 +79,15 @@ export default defineConfig(({ mode }) => {
       'VITE_CLERK_PUBLISHABLE_KEY is missing or unreadable: the CSP would block Clerk.',
     )
   }
-  const CONTENT_SECURITY_POLICY = contentSecurityPolicy(
-    VITE_CLERK_PUBLISHABLE_KEY,
-  )
+  const headers = {
+    'X-Frame-Options': 'DENY',
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'strict-origin-when-cross-origin',
+    'Permissions-Policy': 'camera=(self), microphone=(), geolocation=()',
+    'Content-Security-Policy': contentSecurityPolicy(
+      VITE_CLERK_PUBLISHABLE_KEY,
+    ),
+  }
   return {
     resolve: { tsconfigPaths: true },
     environments: {
@@ -125,22 +131,11 @@ export default defineConfig(({ mode }) => {
         : [
             nitro({
               preset: 'vercel',
-              routeRules: {
-                '/**': {
-                  headers: {
-                    'X-Frame-Options': 'DENY',
-                    'X-Content-Type-Options': 'nosniff',
-                    'Referrer-Policy': 'strict-origin-when-cross-origin',
-                    'Permissions-Policy':
-                      'camera=(self), microphone=(), geolocation=()',
-                    'Content-Security-Policy': CONTENT_SECURITY_POLICY,
-                  },
-                },
-              },
+              routeRules: { '/**': { headers } },
             }),
           ]),
       viteReact(),
-      serviceWorker(),
+      serviceWorker(headers),
       vendorGuard(),
     ],
   }

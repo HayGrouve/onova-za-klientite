@@ -63,6 +63,15 @@ describe('readDraft: money received now', () => {
     expect(save(draft)?.deposit?.label).toBeUndefined()
   })
 
+  it('"не е платено" records nothing, and never offers Done', () => {
+    const draft = read('Без клиент, ремонт, 60, още не е платено')
+    expect(draft.title).toBe('ремонт')
+    expect(draft.priceCents).toBe(6000)
+    expect(draft.receivedCents).toBeNull()
+    expect(draft.coversPrice).toBe(false)
+    expect(save(draft)?.deposit).toBeUndefined()
+  })
+
   it('the whole price follows a fixed price', () => {
     const line = 'Без клиент, зареждане с фреон, 40, платено'
     const fixes = read(line).fix.price('55')

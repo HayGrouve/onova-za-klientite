@@ -41,6 +41,7 @@ async function shop() {
       date: string,
       time?: { hour: number; minute: number },
       label?: string,
+      end?: { endDate: string; endTime?: { hour: number; minute: number } },
     ) =>
       owner.mutation(api.appointments.add, {
         businessId,
@@ -48,6 +49,7 @@ async function shop() {
         date,
         time,
         label,
+        ...end,
       }),
     today: async () => {
       const data = await owner.query(api.today.list, {
@@ -114,6 +116,107 @@ describe('today.list shows each job once', () => {
     const result = await today()
     expect(result.appointments).toEqual(['Двудневен'])
     expect(result.upcoming).toEqual([])
+  })
+})
+
+describe('today.list keeps a visit over several days on each of them', () => {
+  const YESTERDAY = '2026-10-07'
+
+  it('lists one that started earlier and runs today, first, with its own start', async () => {
+    const { job, visit, today } = await shop()
+    const morning = { hour: 9, minute: 0 }
+    await visit(await job('Днешен'), TODAY, morning)
+    await visit(await job('Цял ден'), YESTERDAY, undefined, 'Монтаж', {
+      endDate: TODAY,
+    })
+    await visit(
+      await job('С час'),
+      '2026-10-06',
+      { hour: 14, minute: 0 },
+      undefined,
+      { endDate: '2026-10-10' },
+    )
+    const result = await today()
+    expect(result.appointments).toEqual(['С час', 'Цял ден', 'Днешен'])
+    expect(result.upcoming).toEqual([])
+    const row = result.data.appointments[0]
+    expect(row.start).toBe(Date.parse('2026-10-06T11:00:00Z'))
+    expect(row.end).toBe(Date.parse('2026-10-10T20:59:00Z'))
+  })
+
+  it('leaves out one that ended yesterday, and one with no end', async () => {
+    const { job, visit, today } = await shop()
+    await visit(await job('Приключил'), '2026-10-06', undefined, undefined, {
+      endDate: YESTERDAY,
+    })
+    await visit(await job('Вчерашен'), YESTERDAY, { hour: 14, minute: 0 })
+    const result = await today()
+    expect(result.appointments).toEqual([])
+    expect(result.upcoming).toEqual([])
+  })
+
+  it('keeps one that ended past midnight for that day, not one that ended at midnight', async () => {
+    const { job, visit, today } = await shop()
+    const evening = { hour: 22, minute: 0 }
+    await visit(await job('До 00:30'), YESTERDAY, evening, undefined, {
+      endDate: TODAY,
+      endTime: { hour: 0, minute: 30 },
+    })
+    await visit(await job('До полунощ'), YESTERDAY, evening, undefined, {
+      endDate: TODAY,
+      endTime: { hour: 0, minute: 0 },
+    })
+    expect((await today()).appointments).toEqual(['До 00:30'])
+  })
+
+  it('reaches 31 days back, as the calendar does', async () => {
+    const { job, visit, today } = await shop()
+    await visit(await job('Месец'), '2026-09-07', undefined, undefined, {
+      endDate: TODAY,
+    })
+    await visit(await job('По-дълъг'), '2026-09-06', undefined, undefined, {
+      endDate: TODAY,
+    })
+    expect((await today()).appointments).toEqual(['Месец'])
+  })
+
+  it('lists its job once: not also overdue, due soon or upcoming', async () => {
+    const { job, visit, today } = await shop()
+    const over = { endDate: TODAY }
+    const late = await job('Късен', '2026-10-04')
+    await visit(late, YESTERDAY, undefined, undefined, over)
+    await visit(late, '2026-10-12')
+    const soon = await job('Скоро', '2026-10-09')
+    await visit(soon, YESTERDAY, undefined, undefined, over)
+    const result = await today()
+    expect(result.appointments.sort()).toEqual(['Късен', 'Скоро'])
+    expect(result.overdue).toEqual([])
+    expect(result.dueSoon).toEqual([])
+    expect(result.upcoming).toEqual([])
+  })
+
+  it('leaves out a cancelled one, and one of a Done job', async () => {
+    const { owner, businessId, stage, job, visit, today } = await shop()
+    const over = { endDate: TODAY }
+    const cancelled = await visit(
+      await job('Отменен'),
+      YESTERDAY,
+      undefined,
+      undefined,
+      over,
+    )
+    await owner.mutation(api.appointments.cancel, {
+      businessId,
+      appointmentId: cancelled,
+    })
+    const finished = await job('Готов')
+    await visit(finished, YESTERDAY, undefined, undefined, over)
+    await owner.mutation(api.jobs.changeStage, {
+      businessId,
+      jobId: finished,
+      stageId: stage('done'),
+    })
+    expect((await today()).appointments).toEqual([])
   })
 })
 
@@ -267,5 +370,24 @@ describe('the morning summary counts what Today lists', () => {
     // today's visit is late too, though the overdue list leaves it out.
     expect(shown.overdue).toHaveLength(2)
     expect(counts).toEqual({ appointments: 2, overdue: 3, reminders: 2 })
+  })
+
+  it('counts a visit on its second day, and not the day after it', async () => {
+    const { t, businessId, job, visit } = await shop()
+    await visit(await job('Двудневен'), '2026-10-07', undefined, undefined, {
+      endDate: TODAY,
+    })
+    const visitsOn = (date: string) =>
+      t.run(async (ctx) => {
+        const { summaryCounts } = await import('./lib/summary')
+        const business = (await ctx.db.get('businesses', businessId))!
+        const member = (await ctx.db.query('memberships').first())!
+        const include = { overdue: true, reminders: true }
+        return (await summaryCounts(ctx, business, member, date, include))
+          .appointments
+      })
+    expect(await visitsOn('2026-10-07')).toBe(1)
+    expect(await visitsOn(TODAY)).toBe(1)
+    expect(await visitsOn('2026-10-09')).toBe(0)
   })
 })
