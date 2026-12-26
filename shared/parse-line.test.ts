@@ -749,7 +749,6 @@ describe('parseLine: an amount of its own beats a number in the title', () => {
     ['брава вх. 2, 80 €', 'брава вх. 2', 8000],
     ['брава № 7, 80', 'брава № 7', 8000],
     ['ремонт ул. Шипка 5, капаро 20, 80', 'ремонт ул. Шипка 5', 8000],
-    ['профилактика 2026, 80', 'профилактика 2026', 8000],
     ['брава ет. 3, 450 утре', 'брава ет. 3', 45000],
     ['брава ет. 3, 450 не е платено', 'брава ет. 3', 45000],
     ['брава ет. 3, утре 450', 'брава ет. 3', 45000],
@@ -774,30 +773,26 @@ describe('parseLine: an amount of its own beats a number in the title', () => {
     ['шкаф 300, утре 200', 'шкаф, 200', 300],
     ['кухня 3400, плот 60, 200', 'кухня, плот 60, 200', 3400],
     ['кухня 3400, капаро не е платено, 1000', 'кухня, 1000', 3400],
-    ['кухня 2000, 350', 'кухня, 350', 2000],
+    // A year or a model's number reads as a price too: nothing in the line says it isn't (D148).
+    ['кухня 1950, доставка, 30', 'кухня, доставка, 30', 1950],
+    ['кухня 2010, капаро 500, 300', 'кухня, 300', 2010],
+    ['профилактика 2026, 80', 'профилактика, 80', 2026],
+    ['Опел Астра 2008, 350', '350', 2008],
+    ['БМВ 320, 120', '120', 320],
   ])('a smaller or equal one does not: "%s"', (line, title, euros) => {
     const parsed = parse(line)
     expect(parsed.title).toBe(title)
     expect(parsed.priceCents).toBe(euros * 100)
   })
 
-  it('any amount beats an address or a year', () => {
+  it('any amount beats an address', () => {
     for (const [line, title] of [
       ['брава ап. 12, 10', 'брава ап. 12'],
       ['брава № 45, 10 €', 'брава № 45'],
-      ['ремонт Астра 2008, 10', 'ремонт Астра 2008'],
-      ['профилактика 2027, 10', 'профилактика 2027'],
     ]) {
       expect(parse(line).title, line).toBe(title)
       expect(parse(line).priceCents, line).toBe(1000)
     }
-    // Next year is the last that counts as one.
-    expect(parse('кухня 2028, 10').priceCents).toBe(202800)
-    const car = parse('Опел Астра 2008, 350')
-    expect(car.title).toBe('Опел Астра 2008')
-    expect(car.priceCents).toBe(35000)
-    // Any other number after a model reads as a price, as before (D148).
-    expect(parse('БМВ 320, 120').priceCents).toBe(32000)
   })
 
   it('the number at the end of the title is the price when there is no other', () => {

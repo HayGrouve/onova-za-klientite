@@ -399,7 +399,7 @@ type Amount = {
   at: number
   /** "title": after other words. "owed": next to "не е платено". */
   place: 'alone' | 'title' | 'owed'
-  /** A number that can't be a price: "ет. 3", or a year. */
+  /** An address's number, which can't be a price: "ет. 3". */
   label: boolean
 }
 
@@ -421,12 +421,6 @@ function pickPrice(amounts: Amount[], received: boolean) {
 
 const ADDRESS_LABEL = String.raw`(?:^|\s)(?:ет|ап|бл|вх|№)\.?`
 const ADDRESS_LABEL_END = new RegExp(`${ADDRESS_LABEL}$`, 'i')
-
-/** "Опел Астра 2008": a year, not a price. 2000 is as often a price. */
-function isYear(typed: string, today: string) {
-  const year = /^\d{4}$/.test(typed) ? Number(typed) : 0
-  return year >= 1950 && year !== 2000 && year <= Number(today.slice(0, 4)) + 1
-}
 
 // What a comma inside an amount follows: "1" in "1,200", and "1200" or "1.200" in "1200,50".
 // A number stuck to a word or to another number is not an amount's.
@@ -616,9 +610,7 @@ export function parseLine(text: string, ctx: ParseContext): ParsedLine {
           typed,
           at: rest.length,
           place: owed ? 'owed' : 'title',
-          label:
-            (/^\d+$/.test(typed) && ADDRESS_LABEL_END.test(title)) ||
-            isYear(typed, ctx.today),
+          label: /^\d+$/.test(typed) && ADDRESS_LABEL_END.test(title),
         }
         amounts.push(amount)
         kept = `${AMOUNT} ${kept}`
