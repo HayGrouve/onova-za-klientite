@@ -36,7 +36,7 @@
     "@tanstack/react-start": "1.168.60",
     "class-variance-authority": "^0.7.1",
     "cn": "^0.4.0",
-    "convex": "^1.51.2",
+    "convex": "^1.48.0",
     "convex-helpers": "^0.1.132",
     "fflate": "^0.8.3",
     "idb-keyval": "^6.3.0",
@@ -83,7 +83,8 @@
   },
   "pnpm": {
     "overrides": {
-      "@shuding/opentype.js>fflate": "^0.8.3"
+      "@shuding/opentype.js>fflate": "^0.8.3",
+      "convex>ws": "^8.23.0"
     },
     "onlyBuiltDependencies": [
       "esbuild",
