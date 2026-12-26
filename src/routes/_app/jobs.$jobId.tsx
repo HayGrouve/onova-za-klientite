@@ -267,6 +267,7 @@ function JobPage() {
       <header className="flex items-start justify-between gap-3 px-4 pt-2">
         {/* The tapped row's title grows into this heading (D120). */}
         <h1
+          id="page-title"
           className="min-w-0 text-[1.75rem] leading-tight font-semibold tracking-[-0.012em] text-balance break-words"
           style={{ viewTransitionName: JOB_TITLE_MORPH }}
         >
@@ -914,6 +915,7 @@ function JobPage() {
             target={{ jobId: job._id, itemId: job.itemIds.at(0) }}
             initialDate={today}
             onDone={sheet.close}
+            onDirtyChange={sheet.setDirty}
           />
         )}
         {sheet.panel?.kind === 'items' && client && (

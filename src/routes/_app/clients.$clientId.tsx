@@ -146,7 +146,10 @@ function ClientPage({ clientId }: { clientId: string }) {
     <div className="flex flex-col gap-4 pb-6">
       <header className="flex flex-col gap-3 px-4 pt-2">
         <div className="flex items-start justify-between gap-3">
-          <h1 className="min-w-0 text-2xl font-semibold tracking-tight text-balance break-words">
+          <h1
+            id="page-title"
+            className="min-w-0 text-2xl font-semibold tracking-tight text-balance break-words"
+          >
             {client.isNoClient ? m.no_client() : client.name}
           </h1>
           <div className="flex shrink-0 items-center">
@@ -598,6 +601,7 @@ function ClientPage({ clientId }: { clientId: string }) {
             target={{ clientId: client._id }}
             initialDate={today}
             onDone={sheet.close}
+            onDirtyChange={sheet.setDirty}
           />
         )}
       </DetailSheet>

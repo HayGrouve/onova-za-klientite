@@ -78,7 +78,10 @@ function ItemPage() {
     <div className="flex flex-col gap-4 pb-6 lg:grid lg:grid-cols-[minmax(0,24rem)_minmax(0,1fr)] lg:items-start">
       <header className="flex flex-col gap-2 px-4 pt-2 lg:col-span-2">
         <div className="flex items-start justify-between gap-3">
-          <h1 className="min-w-0 text-2xl leading-tight font-semibold tracking-tight text-balance break-words">
+          <h1
+            id="page-title"
+            className="min-w-0 text-2xl leading-tight font-semibold tracking-tight text-balance break-words"
+          >
             {item.name}
           </h1>
           <Tip label={m.edit()}>
@@ -241,6 +244,7 @@ function ItemPage() {
             target={{ itemId: item._id }}
             initialDate={today}
             onDone={sheet.close}
+            onDirtyChange={sheet.setDirty}
           />
         )}
       </DetailSheet>
