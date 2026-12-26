@@ -71,6 +71,59 @@ describe('search.all', () => {
     expect(await found('4158')).toEqual([])
   })
 
+  it('finds a client by a phone typed with dashes, brackets or 00', async () => {
+    const t = setupConvex()
+    const { owner, businessId } = await setupBusiness(t)
+    await owner.mutation(api.clients.create, {
+      businessId,
+      name: 'Иван Петров',
+      phones: [{ number: '0888 123 456' }],
+    })
+    for (const query of [
+      '0888-123-456',
+      '(0888) 123 456',
+      '0888.123.456',
+      '0888/123-456',
+      '00359888123456',
+      '359888123456',
+    ]) {
+      const { clients } = await owner.query(api.search.all, {
+        businessId,
+        query,
+      })
+      expect(
+        clients.map((client) => client.name),
+        query,
+      ).toEqual(['Иван Петров'])
+    }
+  })
+
+  it('finds a job and a client by a half-typed word that ends in -er', async () => {
+    const t = setupConvex()
+    const { owner, businessId } = await setupBusiness(t)
+    for (const [name, title] of [
+      ['Вера Колева', 'Гардероб'],
+      ['Петър Димов', 'Маса'],
+    ]) {
+      const clientId = await owner.mutation(api.clients.create, {
+        businessId,
+        name,
+      })
+      await owner.mutation(api.jobs.create, { businessId, clientId, title })
+    }
+    const search = (query: string) =>
+      owner.query(api.search.all, { businessId, query })
+    expect((await search('гардер')).jobs.map((job) => job.title)).toEqual([
+      'Гардероб',
+    ])
+    expect((await search('Вер')).clients.map((c) => c.name)).toEqual([
+      'Вера Колева',
+    ])
+    expect((await search('Peter')).clients.map((c) => c.name)).toEqual([
+      'Петър Димов',
+    ])
+  })
+
   it('finds a client and their jobs by street', async () => {
     const t = setupConvex()
     const { owner, businessId } = await setupBusiness(t)

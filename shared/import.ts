@@ -4,7 +4,7 @@
 // and papaparse) are loaded only when a file is chosen.
 
 import { formatPhone, normalizePhone } from './phone'
-import { transliterate } from './search'
+import { plateFold, transliterate } from './search'
 
 /** Rows the server takes in one `import.clients` call. */
 export const IMPORT_BATCH = 100
@@ -271,16 +271,111 @@ const SYNONYMS: Array<[ColumnTarget, string[]]> = [
   ],
 ]
 
-function targetOf(header: string): ColumnTarget {
-  const folded = foldHeader(header)
+// Learned later, or typed in Latin ("Telefon") or with a Latin letter left in
+// ("E-мейл", "Hаименование"). They only take what no column above has taken.
+const MORE_SYNONYMS: Array<[ColumnTarget, string[]]> = [
+  [
+    'company',
+    ['наименование на фирма', 'наименование на фирмата', 'дружество'],
+  ],
+  [
+    'phone',
+    [
+      'телефони',
+      'телефонен номер',
+      'телефонни номера',
+      'номер на телефон',
+      'служебен телефон',
+      'служебен тел',
+      'домашен телефон',
+      'личен телефон',
+      'личен gsm',
+      'втори телефон',
+      'контактен телефон',
+      'контактен номер',
+      'стационарен телефон',
+      'тлф',
+      'моб',
+      'мобилни номера',
+      'мобилни телефони',
+      'home phone',
+      'work phone',
+      'business phone',
+    ],
+  ],
+  ['email', ['е майл', 'емайл', 'електронна поща']],
+  [
+    'name',
+    [
+      'трите имена',
+      'клиенти',
+      'контрагент',
+      'име на контрагент',
+      'контрагент име',
+      'наименование',
+      'наименование на клиент',
+      'наименование на клиента',
+      'наименование на контрагент',
+      'наименование на контрагента',
+    ],
+  ],
+]
+
+/** A header as it sounds and as it looks. */
+const headerFolds = [transliterate, plateFold]
+
+/** "Телефон1" → "Телефон 1", "Телефонен №" → "Телефонен номер". */
+const spelledOut = (header: string) =>
+  header.replace(/№/g, ' номер ').replace(/(\p{L})(?=\d)/gu, '$1 ')
+
+const startsWith = (header: string, word: string) =>
+  `${header} `.startsWith(`${word} `)
+
+const WHO = new Set(
+  'клиент контрагент фирма дружество client customer company'
+    .split(' ')
+    .map(transliterate),
+)
+const CODES = new Set(
+  'номер код еик булстат егн ддс id code number no'
+    .split(' ')
+    .map(transliterate),
+)
+
+/**
+ * "Клиент №", "Контрагент ЕИК": what a client or company is known by
+ * elsewhere, not the name. "Фирма / ЕИК" and "Клиент код и име" hold both.
+ */
+function isCode(header: string): boolean {
+  if (/[/,(+&]|\s[-–]\s/.test(header)) return false
+  const [who, ...rest] = transliterate(foldHeader(spelledOut(header))).split(
+    ' ',
+  )
+  return WHO.has(who) && rest.length > 0 && rest.every((w) => CODES.has(w))
+}
+
+/** What a header says, and whether it says so in the words known from the start. */
+function targetOf(header: string): { target: ColumnTarget; sure: boolean } {
+  if (isCode(header)) return { target: 'extra', sure: false }
+  const plain = foldHeader(header)
   for (const [target, words] of SYNONYMS) {
-    if (
-      words.some((word) => folded === word || folded.startsWith(`${word} `))
-    ) {
-      return target
-    }
+    if (words.some((word) => startsWith(plain, word)))
+      return { target, sure: true }
   }
-  return 'extra'
+  const folded = foldHeader(spelledOut(header))
+  for (const [target, words] of [...MORE_SYNONYMS, ...SYNONYMS]) {
+    // A name is the whole header: "Наименование на стоката" is no client.
+    const whole = ['name', 'lastName', 'company'].includes(target)
+    const known = headerFolds.some((fold) =>
+      words.some((word) =>
+        whole
+          ? fold(folded) === fold(word)
+          : startsWith(fold(folded), fold(word)),
+      ),
+    )
+    if (known) return { target, sure: false }
+  }
+  return { target: 'extra', sure: false }
 }
 
 /**
@@ -288,17 +383,25 @@ function targetOf(header: string): ColumnTarget {
  * A column nobody knows is `extra`: the mapping screen offers it as a field
  * but skips it until the person opts in (`firstChoice`). Name, last name,
  * company, e-mail, address and note take one column each (the first), phone
- * five.
+ * five. A header that is less sure takes what is left, and never the name
+ * when there is a company column: next to "Фирма", "Наименование" is as
+ * likely the goods.
  */
 export function detectTargets(headers: readonly string[]): ColumnTarget[] {
+  const guesses = headers.map(targetOf)
+  const found = headers.map((): ColumnTarget => 'extra')
   const used = new Map<ColumnTarget, number>()
-  return headers.map((header) => {
-    const target = targetOf(header)
-    if (target === 'extra') return target
-    const count = used.get(target) ?? 0
-    used.set(target, count + 1)
-    return count >= (target === 'phone' ? MAX_PHONES : 1) ? 'extra' : target
-  })
+  for (const sure of [true, false]) {
+    if (!sure && used.has('company')) used.set('name', 1)
+    guesses.forEach((guess, col) => {
+      if (guess.sure !== sure || guess.target === 'extra') return
+      const count = used.get(guess.target) ?? 0
+      if (count >= (guess.target === 'phone' ? MAX_PHONES : 1)) return
+      used.set(guess.target, count + 1)
+      found[col] = guess.target
+    })
+  }
+  return found
 }
 
 /** What the mapping screen's choice for a column starts with when it is an existing field. */
@@ -325,12 +428,41 @@ function clamp(text: string, max: number): string {
   return text.length > max ? text.slice(0, max).trim() : text
 }
 
-/** "0888 123 456, 0889 654 321" or "0888 123 456 / 0889 …" → separate numbers. */
+/** Most groups of digits one phone is typed in: "0 888 12 34 56" has five. */
+const MAX_GROUPS = 10
+
+/**
+ * Numbers with only a slash, a space or a dash between them, which also stand
+ * inside one: "0888 123 456 0899/111222" → each whole number. Only when every
+ * digit belongs to one, or else a typo would be cut into phones nobody has.
+ */
+function splitJoined(text: string): string[] | null {
+  if (!/^[\d\s+()./|\\-]+$/.test(text)) return null
+  const groups = text.match(/\+?\d+/g) ?? []
+  const found: string[] = []
+  let at = 0
+  while (at < groups.length) {
+    if (!/^(?:\+|0|\d{9})/.test(groups[at])) return null
+    let end = Math.min(groups.length, at + MAX_GROUPS)
+    const next = groups.findIndex((group, i) => i > at && group[0] === '+')
+    if (next !== -1) end = Math.min(end, next)
+    while (end > at && !normalizePhone(groups.slice(at, end).join(' '))) end--
+    if (end === at) return null
+    found.push(groups.slice(at, end).join(' '))
+    at = end
+  }
+  return found
+}
+
+/** "0888 123 456, 0889 654 321" or "0888123456/0889654321" → separate numbers. */
 function splitPhones(cell: string): string[] {
   return cell
-    .split(/\s*[,;\n\r]+\s*|\s+\/\s+|\s+(?:или|and|or)\s+/iu)
+    .split(/\s*[,;\n\r]+\s*|\s+\/\s+|\s+(?:или|и|and|or)\s+/iu)
     .map((part) => part.trim())
     .filter(Boolean)
+    .flatMap((part) =>
+      normalizePhone(part) ? [part] : (splitJoined(part) ?? [part]),
+    )
 }
 
 /**

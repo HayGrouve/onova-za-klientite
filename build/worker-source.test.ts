@@ -29,12 +29,15 @@ type WorkerOptions = {
   windows?: string[]
   /** How the snapshot delete ends: an open page makes it "blocked". */
   snapshotDelete?: 'success' | 'blocked'
+  /** The type of file the network answers with; `reload` goes past the HTTP cache. */
+  answer?: (path: string, reload: boolean) => string
 }
 
-function okResponse() {
+function okResponse(type: string) {
   return {
     ok: true,
-    headers: new Headers({ 'content-type': 'text/javascript' }),
+    type,
+    headers: new Headers({ 'content-type': type }),
     clone() {
       return this
     },
@@ -49,15 +52,17 @@ function createWorker(
     origin = ORIGIN,
     windows = [],
     snapshotDelete = 'success',
+    answer = () => 'text/javascript',
   }: WorkerOptions = {},
 ) {
   const fetched: string[] = []
   /** Every farewell side effect, in the order it happened. */
   const log: string[] = []
   const listeners = new Map<string, Listener>()
-  const fetchFn = (request: FakeRequest) => {
-    fetched.push(new URL(request.url).pathname)
-    return Promise.resolve(okResponse())
+  const fetchFn = (request: FakeRequest, init?: { cache: string }) => {
+    const path = new URL(request.url).pathname
+    fetched.push(path)
+    return Promise.resolve(okResponse(answer(path, init?.cache === 'reload')))
   }
   const open = (name: string) => {
     if (!stores.has(name)) stores.set(name, new Map())
@@ -242,6 +247,31 @@ describe('generated worker', () => {
       request: new FakeRequest('/fonts/x.woff'),
     })
     expect(other).toBeUndefined()
+  })
+})
+
+describe('an asset that comes back as the HTML shell', () => {
+  const app = manifest('v1', ['/assets/a-1.js', '/assets/b-1.js'])
+  const lazy = { request: new FakeRequest('/assets/lazy-1.js') }
+
+  it("is asked for again past the browser's cache, and kept when it is there", async () => {
+    const stores: Stores = new Map()
+    const worker = createWorker(app, stores, {
+      answer: (_path, reload) => (reload ? 'text/javascript' : 'text/html'),
+    })
+    expect(await worker.run('fetch', lazy)).toMatchObject({
+      type: 'text/javascript',
+    })
+    expect(worker.fetched).toHaveLength(2)
+    expect(paths(stores.get('assets'))).toEqual(['/assets/lazy-1.js'])
+  })
+
+  it('is never kept when it is really gone', async () => {
+    const stores: Stores = new Map()
+    const worker = createWorker(app, stores, { answer: () => 'text/html' })
+    expect(await worker.run('fetch', lazy)).toMatchObject({ type: 'text/html' })
+    expect(worker.fetched).toHaveLength(2)
+    expect(paths(stores.get('assets'))).toEqual([])
   })
 })
 

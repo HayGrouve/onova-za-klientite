@@ -32,7 +32,8 @@ export function BottomSheet({
         <SheetHeader className={cn(hideTitle && 'sr-only')}>
           <SheetTitle>{title}</SheetTitle>
         </SheetHeader>
-        <ReloadNotice />
+        {/* Without a title above it, it would sit under the close button. */}
+        <ReloadNotice className={cn(hideTitle && 'mt-12')} />
         {children}
       </SheetContent>
     </Sheet>

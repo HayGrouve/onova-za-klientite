@@ -1,4 +1,5 @@
 import { createRouter as createTanStackRouter } from '@tanstack/react-router'
+import { ErrorView } from '#/components/error-view'
 import { NotFoundPage } from '#/components/not-found'
 import { routeTree } from './routeTree.gen'
 
@@ -12,6 +13,8 @@ export function getRouter() {
     // outside the signed-in shell, at any depth.
     notFoundMode: 'root',
     defaultNotFoundComponent: NotFoundPage,
+    // One page that fails leaves the shell and its nav in place.
+    defaultErrorComponent: ErrorView,
   })
 
   return router
