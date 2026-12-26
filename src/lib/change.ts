@@ -5,6 +5,13 @@ import { m } from '#/paraglide/messages.js'
 
 export type ChangeResult<T> = { done: true; value: T } | { done: false }
 
+/** Without a connection, says so and answers true: for what would only hang. */
+export function blockedOffline(): boolean {
+  if (navigator.onLine) return false
+  toastError(m.offline_edit_blocked())
+  return true
+}
+
 /**
  * Runs one change to the data: a mutation, or a few in a row. View offline,
  * edit online (ADR 0010): without a connection nothing runs and the person is
@@ -15,10 +22,7 @@ export type ChangeResult<T> = { done: true; value: T } | { done: false }
 export async function runChange<T>(
   action: () => Promise<T>,
 ): Promise<ChangeResult<T>> {
-  if (!navigator.onLine) {
-    toastError(m.offline_edit_blocked())
-    return { done: false }
-  }
+  if (blockedOffline()) return { done: false }
   const release = holdReload()
   try {
     return { done: true, value: await action() }
