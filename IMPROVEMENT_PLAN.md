@@ -16,6 +16,21 @@ Impact and effort go from 1 to 5. Every finding was reproduced (**ran**) or foll
 
 The app was driven in a browser against the repo's own Convex functions and seed data on a local stand-in for the Convex backend, with Clerk stubbed.
 
+## Outcome
+
+All eight items passed an independent review (8 of 10 or more) and went out one at a time.
+
+| # | Item | PR | Grade | Rounds |
+| --- | --- | --- | --- | --- |
+| 1 | The "+" line | #79 | 8.3 | 2 |
+| 2 | Repeat series | #74 | 8.9 | 1 |
+| 3 | New version | #77 | 9.3 | 2 |
+| 4 | Unsaved work and focus | #81 | 9.5 | 2 |
+| 5 | Two-day visits, offline Today | #76 | 9.4 | 2 |
+| 6 | Search and import | #78 | 9.1 | 2 |
+| 7 | Accessibility, bad addresses | #80 | 9.5 | 1 |
+| 8 | Vulnerable packages, message plugin | #75 | 9.1 | 1 |
+
 ## SHIP
 
 ### 1. "+" line reads money and dates wrongly (impact 5, effort 2, risk low)
@@ -100,6 +115,10 @@ Accept when: `pnpm audit --prod` is clean or what is left is explained; no major
 | D11 | The start page preloads 282 KB gzip for one button | 2 | 3 | med | Splits the vendor chunk that D104 decided |
 | D12 | Major upgrades: eslint 10, paraglide 3, `@types/node` 26 | 1 | 3 | med | Major versions |
 | D13 | Backups, a real `VAPID_SUBJECT`, error tracking | 4 | 1 | low | Owner's accounts and choices (Q21, Q26) |
+| D14 | The production CSP blocks Clerk's bot protection script (`cdn.protect.clerk.com`), with console errors on every load (ran) | 3 | 1 | low | Security headers and sign-in are the owner's |
+| D15 | `satori` stays at 0.32.0 with a moderate advisory; 0.33.5 breaks the summary image, 0.67.1 cuts off the amounts (ran) | 2 | 2 | med | Needs the image laid out again (D147) |
+| D16 | In "+", `утре 12.50` reads as an hour, which a business that works in stages never sees | 2 | 2 | low | The parser doesn't know how the business works |
+| D17 | Google's contact export: `E-mail 1 - Label` takes the e-mail column from `E-mail 1 - Value` (ran) | 2 | 1 | low | Found during the review of item 6 |
 
 ## Rollback
 
