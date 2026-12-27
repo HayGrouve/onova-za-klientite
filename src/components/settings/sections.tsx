@@ -17,6 +17,7 @@ import type { LinkProps } from '@tanstack/react-router'
 import { useMutation } from 'convex/react'
 import { useState } from 'react'
 import { api } from '../../../convex/_generated/api'
+import { askThenLeave } from '#/hooks/use-discard-guard'
 import { runChange } from '#/lib/change'
 import { m } from '#/paraglide/messages.js'
 
@@ -124,11 +125,13 @@ export function useAddBusiness() {
   const createAnother = useMutation(api.businesses.createAnother)
   const navigate = useNavigate()
   const [busy, setBusy] = useState(false)
-  const add = () => {
-    setBusy(true)
-    void runChange(() => createAnother({})).then((created) =>
-      created.done ? navigate({ to: '/setup' }) : setBusy(false),
-    )
-  }
+  // The page's unsaved form is asked about before anything is created.
+  const add = () =>
+    void askThenLeave(async () => {
+      setBusy(true)
+      const created = await runChange(() => createAnother({}))
+      if (created.done) void navigate({ to: '/setup' })
+      else setBusy(false)
+    })
   return { add, busy }
 }

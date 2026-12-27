@@ -101,6 +101,7 @@ describe('a hanging connection', () => {
     act(() => guard.setDirty(true))
     await wait(60_000)
     render()
+    await wait(0)
     expect(reload).toHaveBeenCalledOnce()
   })
 
@@ -118,6 +119,7 @@ describe('a hanging connection', () => {
       arrive()
       await sent
     })
+    await wait(0)
     expect(reload).toHaveBeenCalledOnce()
   })
 

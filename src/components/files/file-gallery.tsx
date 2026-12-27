@@ -18,7 +18,7 @@ import {
 import { Spinner } from '#/components/ui/spinner'
 import { compressImage } from '#/lib/compress-image'
 import { useUnsaved } from '#/hooks/use-unsaved'
-import { runChange } from '#/lib/change'
+import { blockedOffline, runChange } from '#/lib/change'
 import { errorCode, errorMessage } from '#/lib/errors'
 import { m } from '#/paraglide/messages.js'
 import { api } from '../../../convex/_generated/api'
@@ -108,7 +108,15 @@ export function FileGallery({
   async function onPick(event: React.ChangeEvent<HTMLInputElement>) {
     const picked = Array.from(event.target.files ?? [])
     event.target.value = ''
-    for (const file of picked) await upload(file)
+    for (const file of picked) {
+      if (blockedOffline()) return
+      await upload(file)
+    }
+  }
+
+  // Said before the camera opens: a photo taken for nothing may not be kept.
+  function choose(input: HTMLInputElement | null) {
+    if (!blockedOffline()) input?.click()
   }
 
   async function onRemove(file: FileRow) {
@@ -144,7 +152,7 @@ export function FileGallery({
           size="xl"
           variant="outline"
           className="min-h-12"
-          onClick={() => cameraRef.current?.click()}
+          onClick={() => choose(cameraRef.current)}
         >
           <CameraIcon data-icon="inline-start" />
           {m.files_camera()}
@@ -153,7 +161,7 @@ export function FileGallery({
           size="xl"
           variant="outline"
           className="min-h-12"
-          onClick={() => fileRef.current?.click()}
+          onClick={() => choose(fileRef.current)}
         >
           <PaperclipIcon data-icon="inline-start" />
           {m.files_add()}

@@ -13,7 +13,10 @@ import { usePageTitle } from '#/hooks/use-page-title'
 export function PageTitle({ children }: { children: string }) {
   usePageTitle(children)
   return (
-    <h1 className="px-4 pt-1 pb-3 text-[1.75rem] leading-tight font-semibold tracking-[-0.012em] text-balance break-words">
+    <h1
+      id="page-title"
+      className="px-4 pt-1 pb-3 text-[1.75rem] leading-tight font-semibold tracking-[-0.012em] text-balance break-words"
+    >
       {children}
     </h1>
   )

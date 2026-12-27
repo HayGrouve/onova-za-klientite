@@ -266,6 +266,7 @@ function JobPage() {
       <header className="flex items-start justify-between gap-3 px-4 pt-2">
         {/* The tapped row's title grows into this heading (D120). */}
         <h1
+          id="page-title"
           className="min-w-0 text-[1.75rem] leading-tight font-semibold tracking-[-0.012em] text-balance break-words"
           style={{ viewTransitionName: JOB_TITLE_MORPH }}
         >

@@ -21,7 +21,7 @@ import { useRoom } from '#/hooks/use-room'
 import { useViewer } from '#/hooks/use-viewer'
 import { formatCount, formatSize } from '#/i18n/amounts'
 import { canPickContact } from '#/lib/contacts'
-import { runChange } from '#/lib/change'
+import { blockedOffline, runChange } from '#/lib/change'
 import { akauntUrl } from '#/lib/env'
 import { errorMessage } from '#/lib/errors'
 import { readExport } from '#/lib/export-data'
@@ -121,6 +121,8 @@ function ExportRow() {
   const convex = useConvex()
   const [busy, setBusy] = useState(false)
   const download = async () => {
+    // Only before it starts: a running export waits for the connection.
+    if (blockedOffline()) return
     setBusy(true)
     try {
       const data = await readExport((at) =>

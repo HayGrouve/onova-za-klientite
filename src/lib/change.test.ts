@@ -2,7 +2,7 @@
 import { ConvexError } from 'convex/values'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { toast } from 'sonner'
-import { runChange } from './change'
+import { blockedOffline, runChange } from './change'
 
 vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn() } }))
 
@@ -10,6 +10,17 @@ const online = (value: boolean) =>
   vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(value)
 
 afterEach(() => vi.restoreAllMocks())
+
+describe('blockedOffline', () => {
+  it('says why nothing happens, only without a connection', () => {
+    online(true)
+    expect(blockedOffline()).toBe(false)
+    expect(toast.error).not.toHaveBeenCalled()
+    online(false)
+    expect(blockedOffline()).toBe(true)
+    expect(toast.error).toHaveBeenCalledOnce()
+  })
+})
 
 describe('runChange', () => {
   it('runs the change and hands back its result', async () => {

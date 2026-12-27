@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from 'vitest'
-import { isShortcut, shortcutBlockedAt } from './shortcuts'
+import { inOpenLayer, isShortcut, shortcutBlockedAt } from './shortcuts'
 
 afterEach(() => {
   document.body.innerHTML = ''
@@ -92,5 +92,18 @@ describe('shortcutBlockedAt', () => {
     ).toBe(false)
     expect(shortcutBlockedAt(document.body)).toBe(false)
     expect(shortcutBlockedAt(null)).toBe(false)
+  })
+})
+
+describe('inOpenLayer', () => {
+  it('is true in an open dialog or menu, and not in a field on the page', () => {
+    document.body.innerHTML =
+      '<input id="page"><div role="dialog"><input id="sheet"></div><div role="menu"><div id="item"></div></div>'
+    const at = (id: string) => inOpenLayer(document.getElementById(id))
+    expect(at('page')).toBe(false)
+    expect(at('sheet')).toBe(true)
+    expect(at('item')).toBe(true)
+    expect(inOpenLayer(document.body)).toBe(false)
+    expect(inOpenLayer(null)).toBe(false)
   })
 })

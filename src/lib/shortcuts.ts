@@ -31,12 +31,22 @@ export function isShortcut(
   )
 }
 
-// A one-letter shortcut must never fire while someone types, or from inside
-// an open dialog or menu.
-const BLOCKING =
-  'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]'
+const LAYERS =
+  '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]'
+
+/** True inside an open dialog or menu, where no shortcut may change the page behind it. */
+export function inOpenLayer(target: EventTarget | null): boolean {
+  return target instanceof Element && target.closest(LAYERS) !== null
+}
+
+// A one-letter shortcut must never fire while someone types either.
+const TYPING =
+  'input, textarea, select, [contenteditable]:not([contenteditable="false"])'
 
 /** True where a one-letter shortcut must stay out of the way. */
 export function shortcutBlockedAt(target: EventTarget | null): boolean {
-  return target instanceof Element && target.closest(BLOCKING) !== null
+  return (
+    inOpenLayer(target) ||
+    (target instanceof Element && target.closest(TYPING) !== null)
+  )
 }

@@ -2,18 +2,14 @@ import { useQuery } from 'convex/react'
 import { useState } from 'react'
 import { api } from '../../../convex/_generated/api'
 import type { Id } from '../../../convex/_generated/dataModel'
+import { FormSheet } from '#/components/bottom-sheet'
 import { ListSkeleton } from '#/components/list-skeleton'
 import { ReloadNotice } from '#/components/offline/reload-notice'
 import { PaymentEditForm } from '#/components/money/payment-edit-form'
 import type { PaymentData } from '#/components/money/payment-edit-form'
 import { RemovePayment } from '#/components/money/remove-payment'
 import { Button } from '#/components/ui/button'
-import {
-  Sheet,
-  SheetContent,
-  SheetHeader,
-  SheetTitle,
-} from '#/components/ui/sheet'
+import { SheetContent, SheetHeader, SheetTitle } from '#/components/ui/sheet'
 import { useViewer } from '#/hooks/use-viewer'
 import { formatDay } from '#/i18n/dates'
 import { METHOD_LABEL } from '#/i18n/money'
@@ -38,10 +34,7 @@ export function PaymentSheet({
   onClose: () => void
 }) {
   return (
-    <Sheet
-      open={paymentId !== null}
-      onOpenChange={(open) => !open && onClose()}
-    >
+    <FormSheet open={paymentId !== null} onClose={onClose}>
       <SheetContent
         side="bottom"
         className="max-h-[92dvh] overflow-y-auto rounded-t-3xl"
@@ -57,7 +50,7 @@ export function PaymentSheet({
           />
         )}
       </SheetContent>
-    </Sheet>
+    </FormSheet>
   )
 }
 

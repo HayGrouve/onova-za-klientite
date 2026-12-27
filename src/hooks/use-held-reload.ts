@@ -1,4 +1,4 @@
-import { useEffect, useSyncExternalStore } from 'react'
+import { useEffect, useRef, useSyncExternalStore } from 'react'
 import { isReloadHeld, offerReload, subscribeReload } from '#/lib/reload-hold'
 import type { ReloadReason } from '#/lib/reload-hold'
 
@@ -8,9 +8,21 @@ import type { ReloadReason } from '#/lib/reload-hold'
  */
 export function useHeldReload(wanted: boolean, reason: ReloadReason) {
   const held = useSyncExternalStore(subscribeReload, isReloadHeld, () => false)
+  const waited = useRef(false)
   useEffect(() => {
     if (!wanted) return
-    if (held) return offerReload(reason)
-    window.location.reload()
+    if (held) {
+      waited.current = true
+      return offerReload(reason)
+    }
+    if (!waited.current) {
+      window.location.reload()
+      return
+    }
+    // A form that goes because its page is left lets go before the router has
+    // written the new address, and the reload must open that one. The router
+    // writes it within microtasks, so the next task is late enough.
+    const id = window.setTimeout(() => window.location.reload())
+    return () => window.clearTimeout(id)
   }, [wanted, held, reason])
 }

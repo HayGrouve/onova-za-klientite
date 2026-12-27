@@ -68,10 +68,11 @@ function BusinessForm({ settings }: { settings: Settings }) {
   const owner = settings.role === 'owner'
   const current = logo?.at(0)
   const guard = usePageGuard(
-    name !== settings.name ||
-      phone !== (settings.phone ?? '') ||
-      email !== (settings.email ?? '') ||
-      address !== (settings.address ?? ''),
+    // As the server stores them, trimmed: a saved form is never unsaved.
+    name.trim() !== settings.name ||
+      phone.trim() !== (settings.phone ?? '') ||
+      email.trim() !== (settings.email ?? '') ||
+      address.trim() !== (settings.address ?? ''),
   )
 
   return (
