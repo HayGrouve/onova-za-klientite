@@ -170,6 +170,120 @@ describe('jobs', () => {
     await expectCachesFresh(t)
   })
 
+  describe('a new price after a write-off (D150)', () => {
+    /** A 1000 € job with 600 € paid and 400 € written off. */
+    async function writtenOff() {
+      const base = await withClient()
+      const { owner, businessId, clientId } = base
+      const jobId = await owner.mutation(api.jobs.create, {
+        businessId,
+        clientId,
+        title: 'Гардероб',
+        typedPriceCents: 100000,
+      })
+      await owner.mutation(api.payments.addFromJob, {
+        businessId,
+        jobId,
+        amountCents: 60000,
+        date: '2026-10-06',
+        method: 'cash',
+      })
+      await owner.mutation(api.jobs.writeOff, {
+        businessId,
+        jobId,
+        note: 'Отстъпка',
+      })
+      const setPrice = (typedPriceCents: number) =>
+        owner.mutation(api.jobs.update, { businessId, jobId, typedPriceCents })
+      return { ...base, jobId, setPrice }
+    }
+
+    it('a lower one shrinks the write-off, and the balance stays at zero', async () => {
+      const { t, jobId, setPrice } = await writtenOff()
+      await setPrice(80000)
+      const job = await getDoc(t, 'jobs', jobId)
+      expect(job.writeOff).toMatchObject({
+        amountCents: 20000,
+        note: 'Отстъпка',
+      })
+      expect(job.balanceCents).toBe(0)
+      expect(await lastActivity(t)).toMatchObject({
+        type: 'job.writeOffRemoved',
+        data: { amountCents: 20000 },
+      })
+      await expectCachesFresh(t)
+    })
+
+    it('one that is all paid leaves no write-off', async () => {
+      const { t, jobId, setPrice } = await writtenOff()
+      await setPrice(60000)
+      const job = await getDoc(t, 'jobs', jobId)
+      expect(job.writeOff).toBeUndefined()
+      expect(job.balanceCents).toBe(0)
+    })
+
+    it('money really paid above the new price still shows as overpaid', async () => {
+      const { t, jobId, setPrice } = await writtenOff()
+      await setPrice(50000)
+      const job = await getDoc(t, 'jobs', jobId)
+      expect(job.writeOff).toBeUndefined()
+      expect(job.paidCents).toBe(60000)
+      expect(job.balanceCents).toBe(-10000)
+      await expectCachesFresh(t)
+    })
+
+    it('a higher one is owed, and the write-off stays', async () => {
+      const { t, jobId, setPrice } = await writtenOff()
+      await setPrice(110000)
+      const job = await getDoc(t, 'jobs', jobId)
+      expect(job.writeOff?.amountCents).toBe(40000)
+      expect(job.balanceCents).toBe(10000)
+    })
+
+    it('the price from the lines counts the same', async () => {
+      const { t, owner, businessId, jobId } = await writtenOff()
+      await owner.mutation(api.jobs.setLines, {
+        businessId,
+        jobId,
+        lines: [
+          {
+            id: 'a',
+            description: 'Труд',
+            quantity: 1,
+            unitPriceCents: 70000,
+          },
+        ],
+      })
+      const job = await getDoc(t, 'jobs', jobId)
+      expect(job.writeOff?.amountCents).toBe(10000)
+      expect(job.balanceCents).toBe(0)
+    })
+
+    it('a balance already below zero waits for the next price, and other changes leave it', async () => {
+      const { t, owner, businessId, jobId, setPrice } = await writtenOff()
+      // As the app before D150 left it: 800 €, 600 € paid, 400 € written off.
+      await t.run((ctx) =>
+        ctx.db.patch('jobs', jobId, {
+          typedPriceCents: 80000,
+          priceCents: 80000,
+          balanceCents: -20000,
+        }),
+      )
+      await owner.mutation(api.jobs.update, {
+        businessId,
+        jobId,
+        title: 'Гардероб в хола',
+        typedPriceCents: 80000,
+      })
+      expect((await getDoc(t, 'jobs', jobId)).balanceCents).toBe(-20000)
+      await setPrice(85000)
+      const job = await getDoc(t, 'jobs', jobId)
+      expect(job.writeOff?.amountCents).toBe(25000)
+      expect(job.balanceCents).toBe(0)
+      await expectCachesFresh(t)
+    })
+  })
+
   it("an item can only be linked to a job of the item's own client", async () => {
     const { owner, businessId, clientId } = await withClient()
     const otherId = await owner.mutation(api.clients.create, {

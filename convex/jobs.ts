@@ -11,6 +11,7 @@ import {
   getOwned,
   requireRole,
 } from './lib/auth'
+import type { BusinessMutationCtx } from './lib/auth'
 import { queryNow } from './lib/clock'
 import { fail } from './lib/errors'
 import { mergeExtra } from './lib/extra'
@@ -54,6 +55,21 @@ import { vExtra, vJobLine, vRepeatUnit, vStageGroup } from './validators'
 
 const vClearableString = v.optional(v.union(v.string(), v.null()))
 const vStoredString = v.union(v.string(), v.null())
+
+/** A lower price took from the write-off (D150): the history says how much. */
+async function logReturnedWriteOff(
+  ctx: BusinessMutationCtx,
+  job: Doc<'jobs'>,
+  amountCents: number,
+) {
+  if (amountCents === 0) return
+  await logActivity(ctx, {
+    type: 'job.writeOffRemoved',
+    jobId: job._id,
+    clientId: job.clientId,
+    data: { amountCents },
+  })
+}
 
 export const create = businessMutation({
   args: vCreateJobArgs.fields,
@@ -122,7 +138,7 @@ export const update = businessMutation({
     const next = { ...job, ...patch }
     refuseOverNewer(args.opened, job, next)
     patch.searchText = await jobSearchText(ctx, next)
-    await patchJob(ctx, job._id, patch)
+    const { writeOffReturnedCents } = await patchJob(ctx, job._id, patch)
     // A repeating job without appointments takes its date from the due date.
     if (args.dueDate !== undefined) await refreshRepeat(ctx, job._id)
     await logActivity(ctx, {
@@ -130,6 +146,7 @@ export const update = businessMutation({
       jobId: job._id,
       clientId: job.clientId,
     })
+    await logReturnedWriteOff(ctx, job, writeOffReturnedCents)
     return null
   },
 })
@@ -191,13 +208,14 @@ export const setLines = businessMutation({
     const job = await getOwned(ctx, 'jobs', args.jobId)
     const lines = await checkLines(ctx, args.lines)
     refuseOverNewer(args.opened && { lines: args.opened }, job, { lines })
-    await patchJob(ctx, job._id, { lines })
+    const { writeOffReturnedCents } = await patchJob(ctx, job._id, { lines })
     await logActivity(ctx, {
       type: 'job.linesChanged',
       jobId: job._id,
       clientId: job.clientId,
       data: { from: String(job.lines.length), to: String(lines.length) },
     })
+    await logReturnedWriteOff(ctx, job, writeOffReturnedCents)
     return null
   },
 })

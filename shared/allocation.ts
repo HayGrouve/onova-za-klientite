@@ -18,6 +18,19 @@ export function jobBalanceCents(a: {
   return a.priceCents - a.paidCents - a.writeOffCents
 }
 
+/**
+ * What stays written off after the price changed: no more than the price still
+ * leaves unpaid, so a lower price takes from the write-off first and the
+ * balance stops at zero (D150). Payments above the price are left to show.
+ */
+export function writeOffAfterPriceCents(a: {
+  priceCents: number
+  paidCents: number
+  writeOffCents: number
+}): number {
+  return Math.max(Math.min(a.writeOffCents, a.priceCents - a.paidCents), 0)
+}
+
 /** Paid minus costs (design doc); it is not stored. */
 export function jobProfitCents(a: {
   paidCents: number
