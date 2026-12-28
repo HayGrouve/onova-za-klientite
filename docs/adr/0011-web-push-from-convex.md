@@ -8,7 +8,7 @@ The owner gets push notifications: a morning summary, reminders due and overdue 
 
 ## Decision
 
-- **Sending:** the `web-push` library in a `"use node"` Convex action, with VAPID keys in Convex env (`VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`) and a `mailto:` subject, because Apple rejects anything else. The public key also goes to the client as `VITE_VAPID_PUBLIC_KEY`.
+- **Sending:** the `web-push` library in a `"use node"` Convex action, with VAPID keys in Convex env (`VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`) and a subject that is an https or `mailto:` address, which is what Apple takes (amended by D158: the app's https address). The public key also goes to the client as `VITE_VAPID_PUBLIC_KEY`.
 - **Fan-out:**
   - Crons are UTC only, so each membership stores its next send time, `nextSummaryAt`.
   - A cron every 15 minutes finds the due ones and sends them through the `workpool` component.

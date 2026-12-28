@@ -22,7 +22,9 @@
     "format": "prettier --write . && eslint --fix",
     "check-icons": "node scripts/check-icons.mjs",
     "generate-icons": "node scripts/generate-icons.mjs",
-    "ci:preflight": "node scripts/ci-preflight.mjs"
+    "ci:preflight": "node scripts/ci-preflight.mjs",
+    "backup": "node scripts/backup.mjs",
+    "backup:check": "node scripts/backup-check.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.8.0",

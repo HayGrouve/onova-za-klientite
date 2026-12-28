@@ -98,28 +98,37 @@ Accept when: axe finds none of these on the same 27 routes, in light and dark, a
 
 Accept when: `pnpm audit --prod` is clean or what is left is explained; no major upgrade; the plugin comes from the lockfile and the output of `pnpm i18n` is byte-identical; the summary image looks the same.
 
+## Done from the deferred list (28 Dec 2026)
+
+The owner decided these, and they went out together. Each has its row in `docs/implementation-plan.md`.
+
+| # | What changed | Decision |
+| --- | --- | --- |
+| D1 | A stage with any number of jobs can be regrouped or deleted: they move in pages, and Settings, Работа and Пари say so until the last one | D156 |
+| D2 | Anonymizing clears the text of the client's reminders too | D151 |
+| D3 | A lower price is taken from the write-off, so the balance stops at zero | D150 |
+| D4 | A date is between 1900 and 2100 | D155 |
+| D5 | Cancelling a repeating job asks whether its series ends | D152 |
+| D9 | The line around a field is at least 3:1 in both themes | D160 |
+| D13 | Backups by hand with a check and steps back; the app's address as the push contact. Error tracking is not part of it | D158, D159 |
+| D14 | The CSP lets Clerk's bot protection load | D157 |
+| D17 | Google's contact export: the e-mail comes from its value, not its label | D145 |
+
+With them: a car's model, year and mileage are not its price in "+" (D149), a typed cancel reason and an open import aren't lost (D153), and the offline copy opens only under the sign-in it was saved in (D154).
+
 ## DEFER
 
 | # | Finding | Impact | Effort | Risk | Why deferred |
 | --- | --- | --- | --- | --- | --- |
-| D1 | Regrouping or deleting a stage with about 600 jobs always fails: over Convex's limit of 4,096 index ranges (`convex/stages.ts:87, 154`) (ran) | 4 | 3 | med | Needs batches and probably a "moving" marker in the schema |
-| D2 | Anonymizing leaves the client's reminders, with name and phone in the note (`convex/clientsAdmin.ts:233`) (ran) | 4 | 1 | med | Erases data for good, and Q11 doesn't list reminders. Owner's decision |
-| D3 | Lowering a price after a write-off leaves a balance below zero (`convex/lib/recompute.ts:33`) (ran) | 2 | 2 | med | Changes the payments ledger |
-| D4 | Dates such as `0026-10-20` are accepted for payments (`shared/dates.ts:83`) (ran) | 2 | 1 | low | Changes what a payment accepts |
-| D5 | Cancelling a repeating job doesn't end the series | 3 | 1 | low | Product decision: ask in the cancel sheet? |
 | D6 | One-tap prefilled messages (on my way, tomorrow's visit, balance due) | 4 | 2 | low | New feature; wording is the owner's, Viber needs a real phone |
 | D7 | Duplicate a job; add a visit to the phone's calendar; totals for a year | 3 | 2 | low | New features the final design doesn't have |
 | D8 | "Contacted via Viber" log: in the design, table exists, never built | 2 | 2 | low | Pairs with D6 |
-| D9 | Borders of inputs are 1.26-1.55:1 against WCAG's 3:1 | 2 | 1 | low | Changes the look of every form |
 | D10 | No share image for `/`; the installed app is locked to portrait | 2 | 1 | low | Needs an image; D127 decided the head tags |
 | D11 | The start page preloads 282 KB gzip for one button | 2 | 3 | med | Splits the vendor chunk that D104 decided |
 | D12 | Major upgrades: eslint 10, paraglide 3, `@types/node` 26 | 1 | 3 | med | Major versions |
-| D13 | Backups, a real `VAPID_SUBJECT`, error tracking | 4 | 1 | low | Owner's accounts and choices (Q21, Q26) |
-| D14 | The production CSP blocks Clerk's bot protection script (`cdn.protect.clerk.com`), with console errors on every load (ran) | 3 | 1 | low | Security headers and sign-in are the owner's |
 | D15 | `satori` stays at 0.32.0 with a moderate advisory; 0.33.5 breaks the summary image, 0.67.1 cuts off the amounts (ran) | 2 | 2 | med | Needs the image laid out again (D147) |
 | D16 | In "+", `утре 12.50` reads as an hour, which a business that works in stages never sees | 2 | 2 | low | The parser doesn't know how the business works |
-| D17 | Google's contact export: `E-mail 1 - Label` takes the e-mail column from `E-mail 1 - Value` (ran) | 2 | 1 | low | Found during the review of item 6 |
 
 ## Rollback
 
-A merge to `main` deploys production. No item changes the schema or stored data, so going back is a revert PR of that merge, or Vercel's Instant Rollback for the app alone.
+A merge to `main` deploys production. None of the eight items changes the schema or stored data, so going back is a revert PR of that merge, or Vercel's Instant Rollback for the app alone. The items of 28 Dec add one optional field, `stages.moving`: before going back to a version without it, let every stage finish moving, or Convex refuses the older schema.

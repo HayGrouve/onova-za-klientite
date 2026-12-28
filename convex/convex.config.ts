@@ -23,7 +23,7 @@ const app = defineApp({
     /** Web Push (ADR 0011). Optional, so a deployment without keys still runs. */
     VAPID_PUBLIC_KEY: v.optional(v.string()),
     VAPID_PRIVATE_KEY: v.optional(v.string()),
-    /** A `mailto:` address: Apple rejects anything else. */
+    /** Whom a push service can reach: an https or `mailto:` address (D158). */
     VAPID_SUBJECT: v.optional(v.string()),
     /** The app's https origin. Push links are absolute with it (ADR 0011). */
     APP_URL: v.optional(v.string()),
