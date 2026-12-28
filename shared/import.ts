@@ -354,9 +354,18 @@ function isCode(header: string): boolean {
   return WHO.has(who) && rest.length > 0 && rest.every((w) => CODES.has(w))
 }
 
+/**
+ * "E-mail 1 - Label", "Phone 2 - Type": Google's contact export puts what kind
+ * of address or number it is ("Home", "* Work") in a column of its own, before
+ * the one that holds it.
+ */
+const isKindOfValue = (header: string) =>
+  /\d (?:label|type)$/.test(foldHeader(header))
+
 /** What a header says, and whether it says so in the words known from the start. */
 function targetOf(header: string): { target: ColumnTarget; sure: boolean } {
-  if (isCode(header)) return { target: 'extra', sure: false }
+  if (isCode(header) || isKindOfValue(header))
+    return { target: 'extra', sure: false }
   const plain = foldHeader(header)
   for (const [target, words] of SYNONYMS) {
     if (words.some((word) => startsWith(plain, word)))
