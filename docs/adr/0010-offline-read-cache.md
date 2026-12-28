@@ -29,6 +29,7 @@ The design doc says: view offline, edit online. Today's jobs, client contacts an
   - If the websocket stays down for 15 s after the browser reports `online`, the app reloads. This guards against a known hang, [convex-js#181](https://github.com/get-convex/convex-js/issues/181).
   - Amended (D128): the reload waits while something is unsaved or being sent, and is offered as a button instead.
 - **Offline rendering doesn't wait for auth.** The cached view uses the last signed-in user id, because Clerk's web SDK can't load offline.
+  - Amended (D154): the copy also carries the sign-in it was saved under, read from Clerk's `__client_uat` cookies, which every onovaza.com subdomain sees. Signing out on the hub sets them to `0`, and then the copy is wiped at the next start, also offline. Under another sign-in it isn't shown.
 
 ## Consequences
 
