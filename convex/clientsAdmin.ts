@@ -1,6 +1,6 @@
 import { v } from 'convex/values'
 import type { Doc, Id, TableNames } from './_generated/dataModel'
-import { ANONYMOUS_CLIENT_NAME } from '../shared/clients'
+import { ANONYMOUS_CLIENT_NAME, CLEARED_REMINDER_NOTE } from '../shared/clients'
 import { logActivity } from './lib/activity'
 import { internal } from './_generated/api'
 import { internalMutation } from './_generated/server'
@@ -212,6 +212,39 @@ async function blankClientEvents(
 }
 
 /**
+ * Clears what was typed in a client's reminders, open and closed ones, and in
+ * the history of them: people write names and phones there (D151). The dates
+ * and links stay. Returns how many reminders it cleared.
+ */
+async function clearReminderNotes(ctx: MutationCtx, clientId: Id<'clients'>) {
+  let cleared = 0
+  for (const reminder of await ctx.db
+    .query('reminders')
+    .withIndex('by_client', (q) => q.eq('clientId', clientId))
+    .collect()) {
+    if (reminder.note === CLEARED_REMINDER_NOTE) continue
+    await ctx.db.patch('reminders', reminder._id, {
+      note: CLEARED_REMINDER_NOTE,
+    })
+    cleared += 1
+  }
+  for (const event of await ctx.db
+    .query('activity')
+    .withIndex('by_client', (q) => q.eq('clientId', clientId))
+    .collect()) {
+    if (
+      event.type.startsWith('reminder.') &&
+      event.data.note !== CLEARED_REMINDER_NOTE
+    ) {
+      await ctx.db.patch('activity', event._id, {
+        data: { ...event.data, note: CLEARED_REMINDER_NOTE },
+      })
+    }
+  }
+  return cleared
+}
+
+/**
  * Takes the address off a job (it was copied from the client, D3) and out of
  * its search text, which also drops the client's old name from it.
  */
@@ -226,7 +259,7 @@ async function clearJobAddress(ctx: MutationCtx, job: Doc<'jobs'>) {
 /**
  * Anonymize on request (GDPR, Q11): name, contacts, extra fields, consent,
  * the messages log and the client's own files go, and so do the address on
- * their jobs and the names in the client's own history and in the records
+ * their jobs, the text of their reminders and the names in the client's own history and in the records
  * merged into it. Jobs (their notes, fields and files too), money and items
  * stay. It can't be undone.
  */
@@ -296,6 +329,7 @@ export const anonymize = businessMutation({
         searchText: await clientSearchText(ctx, { ...row, ...blank }),
       })
       await blankClientEvents(ctx, row._id)
+      await clearReminderNotes(ctx, row._id)
     }
     for (const job of await ctx.db
       .query('jobs')
@@ -344,6 +378,35 @@ export const clearAnonymizedAddresses = internalMutation({
       await ctx.scheduler.runAfter(
         0,
         internal.clientsAdmin.clearAnonymizedAddresses,
+        { cursor: page.continueCursor },
+      )
+    }
+    return cleared
+  },
+})
+
+/**
+ * One-time, run by hand and by nobody else (D151): clears the reminders of
+ * clients anonymized before `anonymize` did it itself. It can't be undone.
+ * Goes on page by page and returns how many reminders this page cleared; a
+ * second run finds none.
+ */
+export const clearAnonymizedReminders = internalMutation({
+  args: { cursor: v.optional(v.union(v.string(), v.null())) },
+  returns: v.number(),
+  handler: async (ctx, { cursor }) => {
+    const page = await ctx.db
+      .query('clients')
+      .paginate({ cursor: cursor ?? null, numItems: CLIENTS_PER_PAGE })
+    let cleared = 0
+    for (const client of page.page) {
+      if (client.anonymizedAt === undefined) continue
+      cleared += await clearReminderNotes(ctx, client._id)
+    }
+    if (!page.isDone) {
+      await ctx.scheduler.runAfter(
+        0,
+        internal.clientsAdmin.clearAnonymizedReminders,
         { cursor: page.continueCursor },
       )
     }
