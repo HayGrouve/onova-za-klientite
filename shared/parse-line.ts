@@ -1,5 +1,6 @@
 // The one-line new job (prototype 2, variant B): a notebook-style line such
 // as "Иван Петров, гардероб, 950, капаро 300, до 20.10", read back as fields.
+import { isCarNumber, mentionsCar } from './car-numbers'
 import { addDays, addMonths, isValidDate, weekdayOf } from './dates'
 import { parseMoney } from './money'
 import { digitsOf, foldName, searchClients, similarClients } from './search'
@@ -401,17 +402,46 @@ type Amount = {
   place: 'alone' | 'title' | 'owed'
   /** An address's number, which can't be a price: "ет. 3". */
   label: boolean
+  /** A car's model or year, "БМВ 320": the price only when nothing else can be. */
+  car: boolean
 }
+
+const hasCurrency = (amount: Amount) => !/\d$/.test(amount.typed)
+
+/** Kilometres, in a line about a car: a bare whole number from here up. */
+const MILEAGE_FROM = 10_000_00
+/** From here up it is never the price, even with no other amount in the line. */
+const ONLY_MILEAGE_FROM = 100_000_00
+/** A bare number under this may be a count: "гуми БМВ 320, 4". */
+const PRICE_FROM = 10_00
+
+const isMileage = (amount: Amount, from = MILEAGE_FROM) =>
+  amount.cents >= from && amount.cents % 100 === 0 && !hasCurrency(amount)
 
 /**
  * The first amount is the price. A bare number at the end of the title gives
  * way to a larger amount alone ("шкаф 60, 250"), and what is owed counts only
  * when nothing was received: after "капаро 1000" it is what remains.
+ *
+ * A car brings numbers that aren't money (D149). Its model or year, and in a
+ * line about a car a bare number of 10,000 or more (what it has run), give way
+ * to any other amount that can be a price, whichever is larger or first.
  */
-function pickPrice(amounts: Amount[], received: boolean) {
-  const known = amounts.filter(({ place }) => place !== 'owed' || !received)
+function pickPrice(amounts: Amount[], received: boolean, aboutCar: boolean) {
+  let known = amounts.filter(({ place }) => place !== 'owed' || !received)
+  if (aboutCar || known.some(({ car }) => car)) {
+    const others = known.filter((amount) => !amount.car && !isMileage(amount))
+    if (
+      known.some((amount) => isMileage(amount, ONLY_MILEAGE_FROM)) ||
+      others.some(
+        (amount) =>
+          !amount.label && (amount.cents >= PRICE_FROM || hasCurrency(amount)),
+      )
+    )
+      known = others
+  }
   const first = known.find(({ place }) => place !== 'owed') ?? known.at(0)
-  if (first?.place !== 'title' || !/\d$/.test(first.typed)) return first
+  if (first?.place !== 'title' || hasCurrency(first)) return first
   const larger = known.find(
     ({ place, cents }) =>
       place !== 'title' && (first.label || cents > first.cents),
@@ -493,6 +523,20 @@ function splitLine(text: string) {
   return parts.map((part) => part.trim()).filter(Boolean)
 }
 
+/**
+ * "БМВ 320 120" is the model and the price, not 320 120 €: what `amount`
+ * matches with the model left to the words. Null when there is no model.
+ */
+function afterCarNumber(words: string, amount: RegExp) {
+  const match = /^(.*\p{L})\s+(\d{2,4})\s+(\d{3})(?!\d)/u.exec(words)
+  if (!match || !isCarNumber(match[1], match[2])) return null
+  const at = match[0].length - match[3].length
+  const price = amount.exec(words.slice(at))
+  if (!price) return null
+  price[1] = words.slice(0, at).trim()
+  return price
+}
+
 export function parseLine(text: string, ctx: ParseContext): ParsedLine {
   // Taken out first, so that nothing below reads the "платено" in them.
   const phrases: string[] = []
@@ -503,6 +547,7 @@ export function parseLine(text: string, ctx: ParseContext): ParsedLine {
     }),
   )
   const amounts: Amount[] = []
+  const aboutCar = mentionsCar(text)
   let depositCents: number | null = null
   let paid: ParsedPaid | null = null
   let date: ParsedDate | null = null
@@ -592,7 +637,9 @@ export function parseLine(text: string, ctx: ParseContext): ParsedLine {
         }
       }
       const last: RegExpExecArray | null =
-        amount?.place === 'title' ? null : lastAmount.exec(words)
+        amount?.place === 'title'
+          ? null
+          : (afterCarNumber(words, lastAmount) ?? lastAmount.exec(words))
       const cents: number | null = last && money(last[2])
       if (last && cents !== null) {
         // No words before it when the amount is all there is.
@@ -611,6 +658,7 @@ export function parseLine(text: string, ctx: ParseContext): ParsedLine {
           at: rest.length,
           place: owed ? 'owed' : 'title',
           label: /^\d+$/.test(typed) && ADDRESS_LABEL_END.test(title),
+          car: isCarNumber(title, typed),
         }
         amounts.push(amount)
         kept = `${AMOUNT} ${kept}`
@@ -626,7 +674,11 @@ export function parseLine(text: string, ctx: ParseContext): ParsedLine {
     rest.push(`${words} ${kept}`.trim())
   }
 
-  const price = pickPrice(amounts, depositCents !== null || paid !== null)
+  const price = pickPrice(
+    amounts,
+    depositCents !== null || paid !== null,
+    aboutCar,
+  )
   let priceCents = price?.cents ?? null
   // The title gets back every amount that isn't the price, and the phrases that say more
   // than that nothing was received.
