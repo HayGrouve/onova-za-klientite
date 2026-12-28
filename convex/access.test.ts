@@ -251,6 +251,7 @@ const FIXTURES: Record<string, (ids: Ids) => Record<string, unknown>> = {
   'jobs:create': (ids) => ({ clientId: ids.clientId, title: 'Нова' }),
   'jobs:removeWriteOff': (ids) => ({ jobId: ids.jobId }),
   'jobs:setRepeat': (ids) => ({ jobId: ids.jobId, every: 1, unit: 'week' }),
+  'jobs:repeats': (ids) => ({ jobId: ids.jobId }),
   'jobs:stopRepeat': (ids) => ({ jobId: ids.jobId }),
   'jobs:setItems': (ids) => ({ jobId: ids.jobId, itemIds: [ids.itemId] }),
   'jobs:setLines': (ids) => ({ jobId: ids.jobId, lines: [] }),

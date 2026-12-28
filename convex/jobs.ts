@@ -38,8 +38,11 @@ import {
   jobDate,
   refreshRepeat,
   requireLastInSeries,
+  resumeSeries,
+  seriesGoesOn,
   seriesState,
   setJobRepeat,
+  stopSeries,
 } from './lib/repeat'
 import { jobSearchText } from './lib/search'
 import { cents, optionalDate, optionalText, requiredText } from './lib/validate'
@@ -156,6 +159,10 @@ export const changeStage = businessMutation({
     jobId: v.id('jobs'),
     stageId: v.id('stages'),
     cancelReason: v.optional(v.string()),
+    /** With a move into Cancelled: no more jobs of its series (D152). */
+    endSeries: v.optional(v.boolean()),
+    /** With the undo of such a move: the series goes on again. */
+    resumeSeries: v.optional(v.boolean()),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
@@ -164,12 +171,20 @@ export const changeStage = businessMutation({
     const stage = await getOwned(ctx, 'stages', args.stageId)
     if (stage._id === job.stageId) return null
     await moveJobToStage(ctx, job, stage, args.cancelReason)
+    if (args.endSeries && stage.group === 'cancelled') {
+      await stopSeries(ctx, job)
+    } else if (args.resumeSeries) await resumeSeries(ctx, job)
     return null
   },
 })
 
 export const cancel = businessMutation({
-  args: { jobId: v.id('jobs'), reason: v.optional(v.string()) },
+  args: {
+    jobId: v.id('jobs'),
+    reason: v.optional(v.string()),
+    /** No more jobs of its series either (D152). */
+    endSeries: v.optional(v.boolean()),
+  },
   returns: v.null(),
   handler: async (ctx, args) => {
     requireRole(ctx.member, 'manager')
@@ -191,6 +206,7 @@ export const cancel = businessMutation({
       stage = (await ctx.db.get('stages', stageId))!
     }
     await moveJobToStage(ctx, job, stage, args.reason)
+    if (args.endSeries) await stopSeries(ctx, job)
     return null
   },
 })
@@ -553,6 +569,16 @@ export const get = businessQuery({
   },
 })
 
+/** Whether cancelling this job leaves a series that goes on, so the question asks about it (D152). */
+export const repeats = businessQuery({
+  args: { jobId: v.id('jobs') },
+  returns: v.boolean(),
+  handler: async (ctx, { jobId }) => {
+    requireRole(ctx.member, 'manager')
+    return await seriesGoesOn(ctx, await getOwned(ctx, 'jobs', jobId))
+  },
+})
+
 /**
  * Turns repeating on for a job (Q6), or for the last of its series when it has
  * a next one already. It needs a date: an appointment or a due date.
@@ -586,17 +612,7 @@ export const stopRepeat = businessMutation({
   handler: async (ctx, args) => {
     requireRole(ctx.member, 'manager')
     const job = await getOwned(ctx, 'jobs', args.jobId)
-    const last = await requireLastInSeries(ctx, job)
-    if (!last.repeat || last.repeat.stoppedAt !== undefined) return null
-    await ctx.db.patch('jobs', last._id, {
-      repeat: { ...last.repeat, stoppedAt: Date.now() },
-      nextRepeatOn: undefined,
-    })
-    await logActivity(ctx, {
-      type: 'job.repeatStopped',
-      jobId: job._id,
-      clientId: job.clientId,
-    })
+    await stopSeries(ctx, job)
     return null
   },
 })

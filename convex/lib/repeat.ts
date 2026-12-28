@@ -95,6 +95,46 @@ export async function seriesState(ctx: QueryCtx, job: Doc<'jobs'>) {
   }
 }
 
+/** Whether the series a job is in goes on: a next job will still be made. */
+export async function seriesGoesOn(ctx: QueryCtx, job: Doc<'jobs'>) {
+  if (!job.repeat) return false
+  const last = await lastInSeries(ctx, job)
+  return last?.repeat !== undefined && last.repeat.stoppedAt === undefined
+}
+
+/**
+ * No more jobs are created for this series, whichever of its jobs it is
+ * stopped from (D141). The history says so on that job.
+ */
+export async function stopSeries(ctx: BusinessMutationCtx, job: Doc<'jobs'>) {
+  const last = await requireLastInSeries(ctx, job)
+  if (!last.repeat || last.repeat.stoppedAt !== undefined) return
+  await ctx.db.patch('jobs', last._id, {
+    repeat: { ...last.repeat, stoppedAt: Date.now() },
+    nextRepeatOn: undefined,
+  })
+  await logActivity(ctx, {
+    type: 'job.repeatStopped',
+    jobId: job._id,
+    clientId: job.clientId,
+  })
+}
+
+/** The undo of `stopSeries`: the series goes on as it was. */
+export async function resumeSeries(ctx: BusinessMutationCtx, job: Doc<'jobs'>) {
+  const last = await requireLastInSeries(ctx, job)
+  if (last.repeat?.stoppedAt === undefined) return
+  const { stoppedAt: _, ...repeat } = last.repeat
+  await ctx.db.patch('jobs', last._id, { repeat })
+  await refreshRepeat(ctx, last._id)
+  await logActivity(ctx, {
+    type: 'job.repeatSet',
+    jobId: job._id,
+    clientId: job.clientId,
+    data: { to: `${repeat.every} ${repeat.unit}` },
+  })
+}
+
 /** The job's date for repeating (Q6, D41): see `pickJobDate`. */
 export async function jobDate(ctx: MutationCtx, job: Doc<'jobs'>) {
   const appointments = await ctx.db

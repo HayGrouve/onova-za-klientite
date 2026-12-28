@@ -138,6 +138,40 @@ describe('useMoveJob', () => {
     })
   })
 
+  it('ends the series with the job when asked to, and Undo brings both back', async () => {
+    await act(() =>
+      hook.moveAndAnnounce(job('new'), 'cancelled', fresh, { endSeries: true }),
+    )
+    expect(mocks.cancel).toHaveBeenCalledWith({
+      businessId: 'business-1',
+      jobId: 'job-1',
+      endSeries: true,
+    })
+    const undo = lastToast().action
+    await act(async () => {
+      undo.onClick()
+    })
+    expect(mocks.changeStage).toHaveBeenLastCalledWith({
+      businessId: 'business-1',
+      jobId: 'job-1',
+      stageId: 's1',
+      resumeSeries: true,
+    })
+  })
+
+  it('says whether the job moved', async () => {
+    let moved: boolean | undefined
+    await act(async () => {
+      moved = await hook.moveAndAnnounce(job('new'), doing, fresh)
+    })
+    expect(moved).toBe(true)
+    mocks.changeStage.mockRejectedValue(new Error('no'))
+    await act(async () => {
+      moved = await hook.moveAndAnnounce(job('new'), doing, fresh)
+    })
+    expect(moved).toBe(false)
+  })
+
   it('holds the toast while the rule offer is open, then shows it', async () => {
     await act(() => hook.moveAndAnnounce(job('in_progress'), done, doing))
     expect(hook.ruleOffer).toEqual({

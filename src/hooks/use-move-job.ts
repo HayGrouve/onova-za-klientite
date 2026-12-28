@@ -26,6 +26,13 @@ type Moving = {
   itemId?: Id<'items'>
 }
 
+/** What the cancel question was answered with (D121, D152). */
+export type CancelAnswer = {
+  cancelReason?: string
+  /** No more jobs of its series either. */
+  endSeries?: boolean
+}
+
 /** What the reminder rule's sheet needs to open. */
 export type RuleOffer = { _id: Id<'jobs'>; title: string; itemId?: Id<'items'> }
 
@@ -61,8 +68,14 @@ export function useMoveJob() {
     job: Pick<Moving, '_id' | 'stageGroup' | 'isNoClient'>,
     /** The stage, or Cancelled when the business has no Cancelled stage left. */
     target: Stage | 'cancelled',
-    /** Why, for a move into Cancelled (D121). */
-    cancelReason?: string,
+    {
+      cancelReason,
+      endSeries,
+      resumeSeries,
+    }: CancelAnswer & {
+      /** An undo: the series that ended with the cancel goes on again. */
+      resumeSeries?: boolean
+    } = {},
   ) => {
     const result = await runChange(() =>
       target === 'cancelled'
@@ -70,14 +83,17 @@ export function useMoveJob() {
             businessId: business._id,
             jobId: job._id,
             ...(cancelReason ? { reason: cancelReason } : {}),
+            ...(endSeries ? { endSeries } : {}),
           })
         : changeStage({
             businessId: business._id,
             jobId: job._id,
             stageId: target._id,
-            ...(cancelReason && target.group === 'cancelled'
-              ? { cancelReason }
-              : {}),
+            ...(target.group === 'cancelled' && {
+              ...(cancelReason ? { cancelReason } : {}),
+              ...(endSeries ? { endSeries } : {}),
+            }),
+            ...(resumeSeries ? { resumeSeries } : {}),
           }),
     )
     return {
@@ -122,18 +138,19 @@ export function useMoveJob() {
     job: Moving,
     target: Stage | 'cancelled',
     previous: Stage | undefined,
-    onPay?: () => void,
+    { onPay, endSeries }: { onPay?: () => void; endSeries?: boolean },
   ) => {
     const group = targetGroup(target)
+    const seriesEnded = endSeries === true && group === 'cancelled'
     const undo = previous
       ? {
           label: m.undo(),
           onClick: () =>
-            void move({ ...job, stageGroup: group }, previous).then(
-              ({ moved }) => {
-                if (moved) dropRuleOffer(job._id)
-              },
-            ),
+            void move({ ...job, stageGroup: group }, previous, {
+              resumeSeries: seriesEnded,
+            }).then(({ moved }) => {
+              if (moved) dropRuleOffer(job._id)
+            }),
         }
       : undefined
     const offerPayment =
@@ -141,10 +158,11 @@ export function useMoveJob() {
       group === 'done' &&
       job.stageGroup !== 'done' &&
       job.balanceCents > 0
+    const stage = target === 'cancelled' ? GROUP_LABEL.cancelled() : target.name
     toast.success(
-      m.job_stage_moved({
-        stage: target === 'cancelled' ? GROUP_LABEL.cancelled() : target.name,
-      }),
+      seriesEnded
+        ? m.cancel_series_ended({ stage })
+        : m.job_stage_moved({ stage }),
       {
         id: STAGE_TOAST,
         duration: offerPayment ? 10_000 : 6000,
@@ -159,26 +177,27 @@ export function useMoveJob() {
    * Moves the job, then offers the reminder rule's reminder if it applies
    * (the toast follows once that is closed), or announces the move at once.
    * `previous` is the stage Undo goes back to; `onPay` adds the payment
-   * button when Done leaves a balance, and `cancelReason` goes with a move
-   * into Cancelled. Offline or on a failure nothing moves.
+   * button when Done leaves a balance, and the cancel question's answer goes
+   * with a move into Cancelled. Resolves to whether it moved: offline or on a
+   * failure nothing does.
    */
   const moveAndAnnounce = useStableCallback(
     async (
       job: Moving,
       target: Stage | 'cancelled',
       previous: Stage | undefined,
-      options: { onPay?: () => void; cancelReason?: string } = {},
+      options: { onPay?: () => void } & CancelAnswer = {},
     ) => {
-      const { onPay, cancelReason } = options
-      const { moved, offerRule } = await move(job, target, cancelReason)
-      if (!moved) return
-      const say = () => announce(job, target, previous, onPay)
+      const { moved, offerRule } = await move(job, target, options)
+      if (!moved) return false
+      const say = () => announce(job, target, previous, options)
       if (offerRule) {
         pending.current = { jobId: job._id, say }
         setRuleOffer({ _id: job._id, title: job.title, itemId: job.itemId })
       } else {
         say()
       }
+      return true
     },
   )
 

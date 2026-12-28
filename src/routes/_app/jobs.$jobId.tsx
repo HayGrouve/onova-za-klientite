@@ -64,6 +64,7 @@ import { usePageTitle } from '#/hooks/use-page-title'
 import { useWide } from '#/hooks/use-wide'
 import { useToday } from '#/hooks/use-today'
 import { STAGE_TOAST, useMoveJob } from '#/hooks/use-move-job'
+import type { CancelAnswer } from '#/hooks/use-move-job'
 import { useViewer } from '#/hooks/use-viewer'
 import { formatDay, formatMoment } from '#/i18n/dates'
 import { METHOD_LABEL } from '#/i18n/money'
@@ -198,11 +199,11 @@ function JobPage() {
   ]
 
   const startPayment = () => sheet.open({ kind: 'payment' })
-  const moveTo = async (stageId: Id<'stages'>, cancelReason?: string) => {
+  const moveTo = async (stageId: Id<'stages'>, answer?: CancelAnswer) => {
     const target = data.stages.find((stage) => stage._id === stageId)
     const previous = data.stages.find((stage) => stage._id === job.stageId)
-    if (!target) return
-    await moveAndAnnounce(
+    if (!target) return false
+    return await moveAndAnnounce(
       {
         _id: job._id,
         title: job.title,
@@ -213,7 +214,7 @@ function JobPage() {
       },
       target,
       previous,
-      { onPay: startPayment, cancelReason },
+      { onPay: startPayment, ...answer },
     )
   }
   const actions = (asPinned: boolean) => (
@@ -384,10 +385,9 @@ function JobPage() {
               <StagePicker
                 stages={data.stages}
                 currentId={job.stageId}
+                jobId={job._id}
                 jobTitle={job.title}
-                onMove={(stageId, cancelReason) =>
-                  void moveTo(stageId, cancelReason)
-                }
+                onMove={moveTo}
                 readOnly={!canMove}
               >
                 {job.cancelReason && job.stageGroup === 'cancelled' && (
