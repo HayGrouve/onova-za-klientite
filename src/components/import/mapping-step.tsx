@@ -43,6 +43,7 @@ export function MappingStep({
   table,
   fields,
   canAddFields,
+  chosen,
   onBack,
   onDone,
 }: {
@@ -50,13 +51,21 @@ export function MappingStep({
   /** The business's existing client fields that take plain text. */
   fields: FieldOption[]
   canAddFields: boolean
+  /** What each column was when the person went on, and has now come back. */
+  chosen?: string[]
   onBack: () => void
-  onDone: (rows: ImportRow[], columnFields: ColumnFields) => void
+  onDone: (
+    rows: ImportRow[],
+    columnFields: ColumnFields,
+    chosen: string[],
+  ) => void
 }) {
-  const [choices, setChoices] = useState(() =>
-    detectTargets(table.headers).map((target, col) =>
-      firstChoice(table.headers[col], target, fields),
-    ),
+  const [choices, setChoices] = useState(
+    () =>
+      chosen ??
+      detectTargets(table.headers).map((target, col) =>
+        firstChoice(table.headers[col], target, fields),
+      ),
   )
 
   const targets = useMemo(
@@ -92,7 +101,7 @@ export function MappingStep({
         }
       }
     })
-    onDone(mapRows(table, targets), columnFields)
+    onDone(mapRows(table, targets), columnFields, choices)
   }
 
   return (

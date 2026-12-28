@@ -43,10 +43,13 @@ export function PreviewStep({
   rows,
   columnFields,
   onBack,
+  onRunning,
 }: {
   rows: ImportRow[]
   columnFields: ColumnFields
   onBack: () => void
+  /** Whether the import runs: it then goes on whatever page is open. */
+  onRunning: (running: boolean) => void
 }) {
   const { business } = useViewer()
   const convex = useConvex()
@@ -196,6 +199,10 @@ export function PreviewStep({
   }
 
   const running = phase.name === 'running'
+  useEffect(() => {
+    onRunning(running)
+    return () => onRunning(false)
+  }, [running, onRunning])
   const importing = statuses
     ? statuses.filter((status) => willImport(status, skipDuplicates)).length
     : 0
