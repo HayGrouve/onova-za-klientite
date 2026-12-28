@@ -357,10 +357,10 @@ function isCode(header: string): boolean {
 /**
  * "E-mail 1 - Label", "Phone 2 - Type": Google's contact export puts what kind
  * of address or number it is ("Home", "* Work") in a column of its own, before
- * the one that holds it.
+ * the one that holds it. In Bulgarian: "Имейл 1 - Етикет", "Телефон 2 - Тип".
  */
 const isKindOfValue = (header: string) =>
-  /\d (?:label|type)$/.test(foldHeader(header))
+  /\d (?:label|type|етикет|тип)$/.test(foldHeader(header))
 
 /** What a header says, and whether it says so in the words known from the start. */
 function targetOf(header: string): { target: ColumnTarget; sure: boolean } {

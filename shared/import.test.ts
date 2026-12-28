@@ -250,6 +250,16 @@ describe('detectTargets', () => {
       'Address 1 - Street': 'extra',
     }
     expect(detect(...Object.keys(targets))).toEqual(Object.values(targets))
+    expect(
+      detect(
+        'Имейл 1 - Етикет',
+        'Имейл 1 - Стойност',
+        'Телефон 1 - Тип',
+        'Телефон 1 - Стойност',
+        'Адрес 1 - Етикет',
+        'Адрес 1 - Форматиран',
+      ),
+    ).toEqual(['extra', 'email', 'extra', 'phone', 'extra', 'address'])
     // Its older export says Type.
     expect(detect('Name', 'E-mail 1 - Type', 'E-mail 1 - Value')).toEqual([
       'name',

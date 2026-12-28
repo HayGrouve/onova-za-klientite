@@ -425,19 +425,19 @@ const isMileage = (amount: Amount, from = MILEAGE_FROM) =>
  *
  * A car brings numbers that aren't money (D149). Its model or year, and in a
  * line about a car a bare number of 10,000 or more (what it has run), give way
- * to any other amount that can be a price, whichever is larger or first.
+ * to any other amount that can be a price, whichever is larger or first. So do
+ * the small numbers left without them: the 4 in "БМВ 320, гуми, 4, 400".
  */
 function pickPrice(amounts: Amount[], received: boolean, aboutCar: boolean) {
   let known = amounts.filter(({ place }) => place !== 'owed' || !received)
   if (aboutCar || known.some(({ car }) => car)) {
     const others = known.filter((amount) => !amount.car && !isMileage(amount))
-    if (
-      known.some((amount) => isMileage(amount, ONLY_MILEAGE_FROM)) ||
-      others.some(
-        (amount) =>
-          !amount.label && (amount.cents >= PRICE_FROM || hasCurrency(amount)),
-      )
+    const prices = others.filter(
+      (amount) =>
+        !amount.label && (amount.cents >= PRICE_FROM || hasCurrency(amount)),
     )
+    if (others.length < known.length && prices.length > 0) known = prices
+    else if (known.some((amount) => isMileage(amount, ONLY_MILEAGE_FROM)))
       known = others
   }
   const first = known.find(({ place }) => place !== 'owed') ?? known.at(0)
