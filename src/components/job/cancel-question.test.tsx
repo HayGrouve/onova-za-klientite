@@ -19,7 +19,7 @@ import { m } from '#/paraglide/messages.js'
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
 
 const mocks = vi.hoisted(() => ({
-  repeats: false as boolean | undefined,
+  repeats: false,
   onMove: vi.fn<(stageId: string, answer?: unknown) => Promise<boolean>>(),
 }))
 vi.mock('convex/react', () => ({ useQuery: () => mocks.repeats }))
