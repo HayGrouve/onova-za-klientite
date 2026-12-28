@@ -9,6 +9,7 @@ import {
 import { defaultStage } from '../../shared/stages'
 import { hasRoom } from './accountLimits'
 import { logActivity } from './activity'
+import { actingMember } from './actor'
 import type { BusinessMutationCtx } from './auth'
 import { fail } from './errors'
 import { insertJob } from './ledger'
@@ -160,29 +161,6 @@ export async function refreshRepeat(ctx: MutationCtx, jobId: Id<'jobs'>) {
 }
 
 /**
- * Who a series' next job is created as: the job's creator, else the
- * business's owner when the creator has gone. Null when nobody is left.
- */
-async function seriesActor(ctx: MutationCtx, job: Doc<'jobs'>) {
-  const creator = await ctx.db.get('memberships', job.createdBy)
-  const creatorUser = creator ? await ctx.db.get('users', creator.userId) : null
-  // A deactivated creator can no longer act: treat them like a missing one.
-  if (creator && creator.deactivatedAt === undefined && creatorUser) {
-    return { member: creator, user: creatorUser }
-  }
-  const members = await ctx.db
-    .query('memberships')
-    .withIndex('by_business_user', (q) => q.eq('businessId', job.businessId))
-    .collect()
-  for (const member of members) {
-    if (member.role !== 'owner' || member.deactivatedAt !== undefined) continue
-    const user = await ctx.db.get('users', member.userId)
-    if (user) return { member, user }
-  }
-  return null
-}
-
-/**
  * The client a series carries on with: the job's own, or the survivor when it
  * was merged into another (the chain is followed). Null when that client is
  * anonymized or gone: a series does not go on for it.
@@ -241,7 +219,9 @@ export async function createNextInSeries(
     return null
   }
   const business = await ctx.db.get('businesses', job.businessId)
-  const actor = business ? await seriesActor(ctx, job) : null
+  const actor = business
+    ? await actingMember(ctx, job.businessId, job.createdBy)
+    : null
   if (!business || !actor) {
     // Nobody can create it: stop the run from trying again every day.
     if (job.nextRepeatOn !== undefined)

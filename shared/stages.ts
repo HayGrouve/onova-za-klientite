@@ -102,7 +102,17 @@ export const REQUIRED_GROUPS: readonly StageGroup[] = [
   'done',
 ]
 
-type StageLike<TId> = { _id: TId; group: StageGroup; order: number }
+type StageLike<TId> = {
+  _id: TId
+  group: StageGroup
+  order: number
+  moving?: { toId?: unknown }
+}
+
+/** Being deleted: its last jobs are on their way to another stage (D156). */
+export function isLeaving(stage: { moving?: { toId?: unknown } }): boolean {
+  return stage.moving?.toId !== undefined
+}
 
 function isLastInGroup<TId>(
   stages: Array<StageLike<TId>>,
@@ -110,7 +120,12 @@ function isLastInGroup<TId>(
 ) {
   return (
     REQUIRED_GROUPS.includes(stage.group) &&
-    stages.filter((other) => other.group === stage.group).length === 1
+    !stages.some(
+      (other) =>
+        other._id !== stage._id &&
+        other.group === stage.group &&
+        !isLeaving(other),
+    )
   )
 }
 
@@ -146,7 +161,7 @@ export function firstStageOf<T extends StageLike<unknown>>(
 ): T | undefined {
   return [...stages]
     .sort((a, b) => a.order - b.order)
-    .find((stage) => stage.group === group)
+    .find((stage) => stage.group === group && !isLeaving(stage))
 }
 
 /** Where new jobs start: the first stage of the New group. */

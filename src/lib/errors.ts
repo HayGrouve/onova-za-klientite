@@ -26,6 +26,7 @@ const MESSAGES: Record<ErrorCode, () => string> = {
   'client.merged': m.error_client_merged,
   'client.anonymized': m.error_client_anonymized,
   'stage.lastInGroup': m.error_stage_lastInGroup,
+  'stage.moving': m.error_stage_moving,
   'file.rejected': m.files_rejected,
   'rate.limited': m.error_rate_limited,
   'storage.full': m.error_storage_full,

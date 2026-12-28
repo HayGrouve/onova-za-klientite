@@ -155,6 +155,23 @@ export default defineSchema({
     group: vStageGroup,
     clientName: v.optional(v.string()),
     visibleToClient: v.boolean(),
+    /**
+     * Set while its jobs are being moved, a page at a time (D156,
+     * `convex/lib/stageMove.ts`): with `toId` the stage is being deleted and
+     * they go there, without it they follow the stage to its new group.
+     */
+    moving: v.optional(
+      v.object({
+        runId: v.string(),
+        toId: v.optional(v.id('stages')),
+        /** Regrouping: the jobs created up to here are done. */
+        after: v.optional(v.number()),
+        by: v.id('memberships'),
+        startedAt: v.number(),
+        /** The last page, by which a run that stopped is told. */
+        at: v.number(),
+      }),
+    ),
   }).index('by_business_order', ['businessId', 'order']),
 
   jobs: defineTable({

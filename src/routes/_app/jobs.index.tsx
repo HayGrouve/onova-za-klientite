@@ -9,6 +9,7 @@ import { Link, createFileRoute, useNavigate } from '@tanstack/react-router'
 import { useState } from 'react'
 import { api } from '../../../convex/_generated/api'
 import { FilterChips } from '#/components/jobs/filter-chips'
+import { StagesMovingNote } from '#/components/jobs/stages-moving-note'
 import { JobsBoard } from '#/components/jobs/jobs-board'
 import { JOB_SORT_KEYS, JobsTable } from '#/components/jobs/jobs-table'
 import type { JobSortKey } from '#/components/jobs/jobs-table'
@@ -142,6 +143,7 @@ function WideJobsPage() {
           />
         </InputGroup>
       </div>
+      <StagesMovingNote />
       {view === 'board' ? (
         <>
           <div className="px-4 pb-3">{chips}</div>
@@ -257,7 +259,12 @@ function JobsList({
 
   return (
     <>
-      {!table && <PageTitle>{words.job.plural}</PageTitle>}
+      {!table && (
+        <>
+          <PageTitle>{words.job.plural}</PageTitle>
+          <StagesMovingNote />
+        </>
+      )}
       <div className="flex flex-wrap items-center gap-3 px-4 pb-3">
         <Tabs
           value={group}

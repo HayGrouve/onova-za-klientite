@@ -2,7 +2,12 @@ import { v } from 'convex/values'
 import type { Doc, Id } from './_generated/dataModel'
 import type { QueryCtx } from './_generated/server'
 import { BOARD_CLOSED_LIMIT, boardColumn } from '../shared/board'
-import { STAGE_GROUPS, isOpenGroup, stagesFor } from '../shared/stages'
+import {
+  STAGE_GROUPS,
+  firstStageOf,
+  isOpenGroup,
+  stagesFor,
+} from '../shared/stages'
 import type { StageGroup } from '../shared/stages'
 import { logActivity } from './lib/activity'
 import {
@@ -45,6 +50,7 @@ import {
   stopSeries,
 } from './lib/repeat'
 import { jobSearchText } from './lib/search'
+import { getOpenStage } from './lib/stageMove'
 import { cents, optionalDate, optionalText, requiredText } from './lib/validate'
 import {
   activeFields,
@@ -168,8 +174,8 @@ export const changeStage = businessMutation({
   handler: async (ctx, args) => {
     requireRole(ctx.member, 'manager')
     const job = await getOwned(ctx, 'jobs', args.jobId)
-    const stage = await getOwned(ctx, 'stages', args.stageId)
-    if (stage._id === job.stageId) return null
+    if (args.stageId === job.stageId) return null
+    const stage = await getOpenStage(ctx, args.stageId)
     await moveJobToStage(ctx, job, stage, args.cancelReason)
     if (args.endSeries && stage.group === 'cancelled') {
       await stopSeries(ctx, job)
@@ -191,7 +197,7 @@ export const cancel = businessMutation({
     const job = await getOwned(ctx, 'jobs', args.jobId)
     if (job.stageGroup === 'cancelled') return null
     const stages = await businessStages(ctx)
-    let stage = stages.find((item) => item.group === 'cancelled')
+    let stage = firstStageOf(stages, 'cancelled')
     if (!stage) {
       // Cancelled may be emptied in Settings; cancelling brings its stage back.
       const draft = stagesFor(ctx.business.jobFlow).find(

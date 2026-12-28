@@ -64,6 +64,7 @@ const WORKER_READS: Record<string, string> = {
   'search:all': "their jobs, and those jobs' clients and items",
   'services:list': 'settings',
   'setup:current': 'settings',
+  'stages:moving': 'the names of stages, as in settings',
   'today:list': 'their jobs and appointments, no reminders',
   'users:viewer': 'themselves',
 }
