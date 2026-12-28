@@ -107,7 +107,13 @@ describe('todayInSofia and dateInSofia', () => {
 })
 
 describe('isValidDate', () => {
-  it.each(['2026-01-31', '2024-02-29', '2026-12-01'])('accepts %s', (d) => {
+  it.each([
+    '2026-01-31',
+    '2024-02-29',
+    '2026-12-01',
+    '1900-01-01',
+    '2100-12-31',
+  ])('accepts %s', (d) => {
     expect(isValidDate(d)).toBe(true)
   })
 
@@ -122,6 +128,12 @@ describe('isValidDate', () => {
     'abc',
     '2026-01-01T00:00',
     ' 2026-01-01',
+    // Years nobody means: two digits typed into a date field, a slip of a key.
+    '0026-10-20',
+    '0202-10-20',
+    '1899-12-31',
+    '2101-01-01',
+    '9999-12-31',
   ])('rejects %j', (d) => {
     expect(isValidDate(d)).toBe(false)
   })
@@ -151,7 +163,7 @@ describe('addDays, daysBetween, weekdayOf', () => {
   })
 
   const date = fc
-    .integer({ min: 0, max: 60_000 })
+    .integer({ min: 0, max: 42_000 })
     .map((n) => addDays('1970-01-01', n))
 
   it('round-trips with daysBetween and stays valid', () => {
@@ -193,7 +205,7 @@ describe('addMonths', () => {
     fc.assert(
       fc.property(
         fc
-          .integer({ min: 0, max: 40_000 })
+          .integer({ min: 0, max: 32_000 })
           .map((n) => addDays('1990-01-01', n)),
         fc.integer({ min: -240, max: 240 }),
         (d, n) => {
