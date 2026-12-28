@@ -74,6 +74,16 @@ describe('contentSecurityPolicy', () => {
     }
   })
 
+  it("lets Clerk's bot protection load, call home and show its frame, and nothing more", () => {
+    const policy = contentSecurityPolicy(key('pk_live_', 'clerk.onovaza.com'))
+    const sources = (name: string) => directive(policy, name).split(' ')
+    expect(sources('script-src')).toContain('https://*.protect.clerk.com')
+    expect(sources('frame-src')).toContain('https://*.protect.clerk.com')
+    // Its hosts answer on other ports than 443.
+    expect(sources('connect-src')).toContain('https://*.protect.clerk.com:*')
+    expect(policy.match(/protect\.clerk\.com/g)).toHaveLength(3)
+  })
+
   it('loads nothing from Cloudflare: no Clerk sign-up widget renders here', () => {
     const policy = contentSecurityPolicy(key('pk_live_', 'clerk.onovaza.com'))
     expect(policy).not.toContain('challenges.cloudflare.com')

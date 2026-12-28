@@ -23,16 +23,23 @@ export function clerkFrontendHost(publishableKey: string | undefined) {
   return /^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i.test(host) ? host : null
 }
 
+/**
+ * Clerk's bot protection. Its hosts answer on ports other than 443, and a
+ * source with no port matches 443 only, so requests to them need `:*`.
+ * https://clerk.com/docs/guides/secure/best-practices/csp-headers
+ */
+const CLERK_PROTECT = 'https://*.protect.clerk.com'
+
 export function contentSecurityPolicy(publishableKey: string | undefined) {
   const clerk = `https://${clerkFrontendHost(publishableKey) ?? DEVELOPMENT_CLERK_HOST}`
   return [
     "default-src 'self'",
-    `script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' ${clerk}`,
+    `script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' ${clerk} ${CLERK_PROTECT}`,
     "style-src 'self' 'unsafe-inline'",
     "font-src 'self' data:",
     `img-src 'self' data: blob: https://img.clerk.com ${clerk} https://*.convex.cloud`,
-    `connect-src 'self' data: blob: https://*.convex.cloud wss://*.convex.cloud ${clerk} https://clerk-telemetry.com`,
-    `frame-src ${clerk}`,
+    `connect-src 'self' data: blob: https://*.convex.cloud wss://*.convex.cloud ${clerk} https://clerk-telemetry.com ${CLERK_PROTECT}:*`,
+    `frame-src ${clerk} ${CLERK_PROTECT}`,
     "worker-src 'self' blob:",
     "manifest-src 'self'",
     "object-src 'none'",
