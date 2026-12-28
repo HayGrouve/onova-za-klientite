@@ -23,6 +23,7 @@
   --color-chart-1: var(--chart-1);
   --color-ring: var(--ring);
   --color-input: var(--input);
+  --color-input-soft: var(--input-soft);
   --color-border: var(--border);
   --color-destructive: var(--destructive);
   --color-accent-foreground: var(--accent-foreground);
@@ -86,7 +87,10 @@
   /* Ochre: due soon. */
   --soon: oklch(0.489 0.093 82.3);
   --border: oklch(0.905 0.01 165);
-  --input: oklch(0.88 0.012 165);
+  /* The line around a field: 3:1 on white and on the canvas (styles.test.ts). */
+  --input: oklch(0.63 0.018 168);
+  /* Its soft shade, for fills and for lines that only decorate. */
+  --input-soft: oklch(0.88 0.012 165);
   /* Needle: the focus ring and the stage track's fill. */
   --ring: oklch(0.482 0.071 168.9);
   --chart-1: oklch(0.86 0.014 162.4);
@@ -126,7 +130,8 @@
   --destructive: oklch(0.783 0.097 29.7);
   --soon: oklch(0.831 0.095 86.5);
   --border: oklch(1 0 0 / 9%);
-  --input: oklch(1 0 0 / 14%);
+  --input: oklch(0.575 0.02 168);
+  --input-soft: oklch(1 0 0 / 14%);
   --ring: oklch(0.806 0.077 165.8);
   --chart-1: oklch(0.355 0.023 170);
   --chart-2: oklch(0.48 0.074 168.5);
