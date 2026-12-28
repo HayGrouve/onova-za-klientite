@@ -19,7 +19,7 @@ Needed once: the repo linked to the Convex project (`.env.local` from `npx conve
 pnpm backup:check ~/onova-backups/klientite/klientite-2026-12-28-1405.zip
 ```
 
-Reads the whole file and says how many documents each table holds. It fails when the zip is cut or damaged, a table of `convex/schema.ts` is missing, a line isn't a document, or a stored photo doesn't match its checksum. `pnpm backup` runs the same check at the end. An old backup may miss a table added since; that alone doesn't stop a restore.
+Reads the whole file and says how many documents each table holds. It fails when the zip is cut or damaged, a table of `convex/schema.ts` is missing, a line isn't a document, or a stored photo doesn't match its checksum. `pnpm backup` runs the same check at the end, and renames a file that fails it to `klientite-<date>-<time>-FAILED.zip`: it is kept, but don't restore from it, and make a new one. An old backup may miss a table added since; that alone doesn't stop a restore.
 
 ## Restore
 

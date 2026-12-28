@@ -3,7 +3,13 @@
 //
 //   pnpm backup [folder]      default: $BACKUP_DIR, else ~/onova-backups/klientite
 import { spawnSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, realpathSync } from 'node:fs'
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  realpathSync,
+  renameSync,
+} from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join, relative, resolve, isAbsolute } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -40,6 +46,18 @@ export function backupFolder(argument, env) {
   return isAbsolute(folder) ? folder : resolve(folder)
 }
 
+/**
+ * Gives a file that is no good backup a name that says so, and returns it:
+ * `klientite-2026-12-28-1405-FAILED.zip`. Nothing is deleted or replaced.
+ */
+export function setAside(path) {
+  const base = path.replace(/\.zip$/, '-FAILED')
+  let aside = `${base}.zip`
+  for (let n = 2; existsSync(aside); n++) aside = `${base}-${n}.zip`
+  renameSync(path, aside)
+  return aside
+}
+
 async function main() {
   const folder = backupFolder(process.argv[2], process.env)
   if (isInRepo(folder)) {
@@ -60,12 +78,17 @@ async function main() {
     ['convex', 'export', '--prod', '--include-file-storage', '--path', path],
     { stdio: 'inherit' },
   )
-  if (status !== 0 || !existsSync(path)) {
+  const written = existsSync(path)
+  if (written) chmodSync(path, 0o600)
+  if (status !== 0 || !written) {
     console.error('The export failed: there is no new backup.')
-    return false
+  } else if (await report(path)) return true
+  if (written) {
+    console.error(
+      `Don't restore from it. It is kept, renamed to:\n${setAside(path)}`,
+    )
   }
-  chmodSync(path, 0o600)
-  return await report(path)
+  return false
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {

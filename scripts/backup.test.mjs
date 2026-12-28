@@ -1,16 +1,19 @@
 import { createHash } from 'node:crypto'
+import { spawnSync } from 'node:child_process'
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { strToU8, zipSync } from 'fflate'
 import { afterAll, describe, expect, it } from 'vitest'
-import { backupFolder, backupName, isInRepo } from './backup.mjs'
+import { backupFolder, backupName, isInRepo, setAside } from './backup.mjs'
 import { checkBackup, schemaTables } from './backup-check.mjs'
 
 const folder = mkdtempSync(join(tmpdir(), 'backup-test-'))
@@ -124,5 +127,50 @@ describe('where a backup goes', () => {
     expect(isInRepo(join(repo, 'backups', 'new'))).toBe(true)
     expect(isInRepo(join(folder, 'elsewhere'))).toBe(false)
     expect(isInRepo(import.meta.dirname)).toBe(true)
+  })
+})
+
+describe('a backup that failed', () => {
+  /** Runs `pnpm backup` with an `npx` of our own: the only one on its PATH. */
+  function run(npx) {
+    const bin = mkdtempSync(join(folder, 'bin-'))
+    const out = mkdtempSync(join(folder, 'out-'))
+    writeFileSync(join(bin, 'npx'), `#!/bin/sh\n${npx}\n`, { mode: 0o755 })
+    const { status, stderr } = spawnSync(
+      process.execPath,
+      [resolve(import.meta.dirname, 'backup.mjs'), out],
+      { env: { PATH: bin }, encoding: 'utf8' },
+    )
+    return { status, stderr, names: readdirSync(out) }
+  }
+  // The export's path is its last argument.
+  const write = 'for path; do :; done; printf half > "$path"'
+
+  it.each([
+    ['its check', write],
+    ['its export, and left a part of it', `${write}; exit 1`],
+  ])('%s has a name that says so', (_, npx) => {
+    const { status, stderr, names } = run(npx)
+    expect(status).toBe(1)
+    expect(names).toEqual([
+      expect.stringMatching(/^klientite-[\d-]+-FAILED\.zip$/),
+    ])
+    expect(stderr).toContain(names[0])
+  })
+
+  it('leaves nothing when the export wrote nothing', () => {
+    expect(run('exit 1')).toMatchObject({ status: 1, names: [] })
+  })
+
+  it('takes the place of no other', () => {
+    const at = mkdtempSync(join(folder, 'aside-'))
+    const path = join(at, 'klientite-2026-01-05-0907.zip')
+    const contents = ['first', 'second', 'third']
+    const names = contents.map((content) => {
+      writeFileSync(path, content)
+      return setAside(path)
+    })
+    expect(existsSync(path)).toBe(false)
+    expect(names.map((name) => readFileSync(name, 'utf8'))).toEqual(contents)
   })
 })
