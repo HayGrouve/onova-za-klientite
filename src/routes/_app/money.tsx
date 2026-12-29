@@ -24,6 +24,7 @@ import { cn } from 'cn'
 import { useState } from 'react'
 import { api } from '../../../convex/_generated/api'
 import type { Doc, Id } from '../../../convex/_generated/dataModel'
+import { StagesMovingNote } from '#/components/jobs/stages-moving-note'
 import { InitialsAvatar } from '#/components/initials-avatar'
 import { ListNote } from '#/components/list-section'
 import { ListSkeleton } from '#/components/list-skeleton'
@@ -120,6 +121,7 @@ function MoneyPage() {
   return (
     <>
       <PageTitle>{m.money_title()}</PageTitle>
+      <StagesMovingNote />
       {/* A wide screen: the month beside the balances, then who owes me
           beside the month's payments and costs. The phone keeps one column in
           the same order. */}

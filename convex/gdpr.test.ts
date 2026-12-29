@@ -1,6 +1,7 @@
 // @vitest-environment edge-runtime
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { api, internal } from './_generated/api'
+import type { Id } from './_generated/dataModel'
 import { ANONYMOUS_CLIENT_NAME } from '../shared/clients'
 import { readExport } from '../src/lib/export-data'
 import { BUSINESS_TABLE_NAMES } from './lib/businessTables'
@@ -256,6 +257,127 @@ describe("anonymize and the client's address on their jobs", () => {
     expect(job.address).toBeUndefined()
     expect(job.searchText).not.toContain('zlatovr')
     expect((await getDoc(t, 'jobs', otherJobId)).address).toBe('бул. Витоша 1')
+    expect(await run()).toBe(0)
+  })
+})
+
+describe("anonymize and the client's reminders (D151)", () => {
+  const secret = 'Обади се на Мария Колева, 0887 111 333'
+
+  async function withReminders() {
+    const base = await twoIvans()
+    const { owner, businessId } = base
+    const add = async (name: string) => {
+      const clientId = await owner.mutation(api.clients.create, {
+        businessId,
+        name,
+      })
+      const jobId = await owner.mutation(api.jobs.create, {
+        businessId,
+        clientId,
+        title: 'Кухня',
+      })
+      const itemId = await owner.mutation(api.items.create, {
+        businessId,
+        clientId,
+        name: 'Котел',
+      })
+      const ids = []
+      for (const target of [{ clientId }, { jobId }, { itemId }]) {
+        ids.push(
+          await owner.mutation(api.reminders.add, {
+            businessId,
+            ...target,
+            date: '2026-12-01',
+            note: secret,
+          }),
+        )
+      }
+      // One closed, one moved and one brought back: each is in the history.
+      await owner.mutation(api.reminders.close, {
+        businessId,
+        reminderId: ids[0],
+        status: 'done',
+      })
+      await owner.mutation(api.reminders.snooze, {
+        businessId,
+        reminderId: ids[1],
+        date: '2026-12-05',
+      })
+      await owner.mutation(api.reminders.close, {
+        businessId,
+        reminderId: ids[2],
+        status: 'dismissed',
+      })
+      await owner.mutation(api.reminders.reopen, {
+        businessId,
+        reminderId: ids[2],
+      })
+      return clientId
+    }
+    const rowsOf = (clientId: Id<'clients'>) =>
+      base.t.run(async (ctx) => ({
+        reminders: await ctx.db
+          .query('reminders')
+          .withIndex('by_client', (q) => q.eq('clientId', clientId))
+          .collect(),
+        activity: await ctx.db
+          .query('activity')
+          .withIndex('by_client', (q) => q.eq('clientId', clientId))
+          .collect(),
+      }))
+    return { ...base, add, rowsOf }
+  }
+
+  it('clears their text everywhere, and leaves their dates and other clients', async () => {
+    const { owner, businessId, add, rowsOf } = await withReminders()
+    const clientId = await add('Мария Колева')
+    const otherId = await add('Петър Колев')
+    const before = await rowsOf(clientId)
+    const other = await rowsOf(otherId)
+    await owner.mutation(api.clientsAdmin.anonymize, { businessId, clientId })
+    const after = await rowsOf(clientId)
+    expect(JSON.stringify(after)).not.toMatch(/Мария|0887/)
+    expect(
+      after.reminders.map(({ date, status }) => ({ date, status })),
+    ).toEqual(before.reminders.map(({ date, status }) => ({ date, status })))
+    // The rows stay, and the anonymize event is new.
+    expect(after.activity).toHaveLength(before.activity.length + 1)
+    expect(await rowsOf(otherId)).toEqual(other)
+  })
+
+  it('reaches the reminders of a client merged into the one anonymized', async () => {
+    const { t, owner, businessId, first, add } = await withReminders()
+    const clientId = await add('Мария Колева')
+    await owner.mutation(api.clientsAdmin.merge, {
+      businessId,
+      fromId: clientId,
+      intoId: first,
+    })
+    await owner.mutation(api.clientsAdmin.anonymize, {
+      businessId,
+      clientId: first,
+    })
+    const rows = await t.run(async (ctx) => [
+      ...(await ctx.db.query('reminders').collect()),
+      ...(await ctx.db.query('activity').collect()),
+    ])
+    expect(JSON.stringify(rows)).not.toMatch(/Мария|0887/)
+  })
+
+  it('the one-time run does the same for clients anonymized before, and nobody else', async () => {
+    const { t, add, rowsOf } = await withReminders()
+    const clientId = await add('Мария Колева')
+    const otherId = await add('Петър Колев')
+    const other = await rowsOf(otherId)
+    await t.run((ctx) => ctx.db.patch('clients', clientId, { anonymizedAt: 1 }))
+    const run = () =>
+      t.mutation(internal.clientsAdmin.clearAnonymizedReminders, {})
+    expect(await run()).toBe(3)
+    expect(JSON.stringify((await rowsOf(clientId)).reminders)).not.toMatch(
+      /Мария|0887/,
+    )
+    expect(await rowsOf(otherId)).toEqual(other)
     expect(await run()).toBe(0)
   })
 })

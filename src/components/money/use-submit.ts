@@ -11,11 +11,15 @@ import { m } from '#/paraglide/messages.js'
  */
 export function useSubmit(onDone?: () => void) {
   const [busy, setBusy] = useState(false)
-  const run = async (action: () => Promise<unknown>, success = m.saved()) => {
+  const run = async <T>(
+    action: () => Promise<T>,
+    /** What to say, or how to tell it from what the save returned. */
+    success: string | ((value: T) => string) = m.saved(),
+  ) => {
     setBusy(true)
     const result = await runChange(action)
     if (!result.done) return setBusy(false)
-    toast.success(success)
+    toast.success(typeof success === 'string' ? success : success(result.value))
     if (onDone) onDone()
     else setBusy(false)
   }

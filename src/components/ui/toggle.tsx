@@ -14,7 +14,7 @@ const toggleVariants = cva(
         // is filled with the primary tint (ToggleGroupItem adds a check), so
         // every single-choice chip group shows its choice the same way.
         outline:
-          "border border-input bg-card hover:bg-muted aria-pressed:border-primary aria-pressed:bg-primary/12 aria-pressed:text-primary aria-pressed:hover:bg-primary/18 aria-pressed:hover:text-primary",
+          "border border-input-soft bg-card hover:bg-muted aria-pressed:border-primary aria-pressed:bg-primary/12 aria-pressed:text-primary aria-pressed:hover:bg-primary/18 aria-pressed:hover:text-primary",
       },
       size: {
         default:

@@ -251,6 +251,7 @@ const FIXTURES: Record<string, (ids: Ids) => Record<string, unknown>> = {
   'jobs:create': (ids) => ({ clientId: ids.clientId, title: 'Нова' }),
   'jobs:removeWriteOff': (ids) => ({ jobId: ids.jobId }),
   'jobs:setRepeat': (ids) => ({ jobId: ids.jobId, every: 1, unit: 'week' }),
+  'jobs:repeats': (ids) => ({ jobId: ids.jobId }),
   'jobs:stopRepeat': (ids) => ({ jobId: ids.jobId }),
   'jobs:setItems': (ids) => ({ jobId: ids.jobId, itemIds: [ids.itemId] }),
   'jobs:setLines': (ids) => ({ jobId: ids.jobId, lines: [] }),
@@ -315,7 +316,9 @@ const FIXTURES: Record<string, (ids: Ids) => Record<string, unknown>> = {
   'setup:apply': () => ({ answers: { businessName: 'Чужд' } }),
   'setup:current': () => ({}),
   'stages:add': () => ({ name: 'Етап', group: 'new' }),
+  'stages:moving': () => ({}),
   'stages:remove': (ids) => ({ stageId: ids.stage('cancelled') }),
+  'stages:resumeMove': (ids) => ({ stageId: ids.stage('new') }),
   'stages:reorder': (ids) => ({
     stageIds: ids.stages.map((stage) => stage._id),
   }),
@@ -375,6 +378,7 @@ const NO_RECORD_IDS = new Set([
   'setup:apply',
   'setup:current',
   'stages:add',
+  'stages:moving',
 ])
 
 describe('business is the auth scope (ADR 0006)', () => {
@@ -480,6 +484,7 @@ const EVENTS: Record<string, string | null> = {
   'stages:add': 'stage.added',
   'stages:remove': 'stage.removed',
   'stages:reorder': 'stages.reordered',
+  'stages:resumeMove': null,
   'stages:update': 'stage.edited',
 }
 

@@ -4,7 +4,7 @@ import { useEffect, useRef } from 'react'
 import { api } from '../../../convex/_generated/api'
 import { useToday } from '#/hooks/use-today'
 import { useViewer } from '#/hooks/use-viewer'
-import { persistStorage, saveSnapshot } from '#/lib/offline-store'
+import { persistStorage, renewSession, saveSnapshot } from '#/lib/offline-store'
 
 /** How long a visible app waits before taking the next snapshot. */
 const REFRESH_MS = 5 * 60_000
@@ -26,6 +26,11 @@ export function SnapshotKeeper() {
   const today = useToday()
   const businessId = business._id
   const lastAt = useRef(0)
+
+  useEffect(() => {
+    // Best effort: the next snapshot carries the sign-in too.
+    if (userId) void renewSession(userId).catch(() => undefined)
+  }, [userId])
 
   useEffect(() => {
     if (!userId) return

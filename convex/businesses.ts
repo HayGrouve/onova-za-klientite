@@ -45,12 +45,14 @@ export const settings = businessQuery({
       jobFlow: business.jobFlow,
       depositsOnNewJob: business.depositsOnNewJob,
       reminderRule: business.reminderRule ?? null,
-      stages: stages.map(({ _id, name, color, group, order }) => ({
+      stages: stages.map(({ _id, name, color, group, order, moving }) => ({
         _id,
         name,
         color,
         group,
         order,
+        /** Its jobs are on their way: to `toId`, or into its new group. */
+        moving: moving && { toId: moving.toId, at: moving.at },
       })),
       services: services.map(({ _id, name, priceCents, archivedAt }) => ({
         _id,

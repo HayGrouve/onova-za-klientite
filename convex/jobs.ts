@@ -2,7 +2,12 @@ import { v } from 'convex/values'
 import type { Doc, Id } from './_generated/dataModel'
 import type { QueryCtx } from './_generated/server'
 import { BOARD_CLOSED_LIMIT, boardColumn } from '../shared/board'
-import { STAGE_GROUPS, isOpenGroup, stagesFor } from '../shared/stages'
+import {
+  STAGE_GROUPS,
+  firstStageOf,
+  isOpenGroup,
+  stagesFor,
+} from '../shared/stages'
 import type { StageGroup } from '../shared/stages'
 import { logActivity } from './lib/activity'
 import {
@@ -11,6 +16,7 @@ import {
   getOwned,
   requireRole,
 } from './lib/auth'
+import type { BusinessMutationCtx } from './lib/auth'
 import { queryNow } from './lib/clock'
 import { fail } from './lib/errors'
 import { mergeExtra } from './lib/extra'
@@ -37,10 +43,14 @@ import {
   jobDate,
   refreshRepeat,
   requireLastInSeries,
+  resumeSeries,
+  seriesGoesOn,
   seriesState,
   setJobRepeat,
+  stopSeries,
 } from './lib/repeat'
 import { jobSearchText } from './lib/search'
+import { getOpenStage } from './lib/stageMove'
 import { cents, optionalDate, optionalText, requiredText } from './lib/validate'
 import {
   activeFields,
@@ -54,6 +64,21 @@ import { vExtra, vJobLine, vRepeatUnit, vStageGroup } from './validators'
 
 const vClearableString = v.optional(v.union(v.string(), v.null()))
 const vStoredString = v.union(v.string(), v.null())
+
+/** A lower price took from the write-off (D150): the history says how much. */
+async function logReturnedWriteOff(
+  ctx: BusinessMutationCtx,
+  job: Doc<'jobs'>,
+  amountCents: number,
+) {
+  if (amountCents === 0) return
+  await logActivity(ctx, {
+    type: 'job.writeOffRemoved',
+    jobId: job._id,
+    clientId: job.clientId,
+    data: { amountCents },
+  })
+}
 
 export const create = businessMutation({
   args: vCreateJobArgs.fields,
@@ -122,7 +147,7 @@ export const update = businessMutation({
     const next = { ...job, ...patch }
     refuseOverNewer(args.opened, job, next)
     patch.searchText = await jobSearchText(ctx, next)
-    await patchJob(ctx, job._id, patch)
+    const { writeOffReturnedCents } = await patchJob(ctx, job._id, patch)
     // A repeating job without appointments takes its date from the due date.
     if (args.dueDate !== undefined) await refreshRepeat(ctx, job._id)
     await logActivity(ctx, {
@@ -130,6 +155,7 @@ export const update = businessMutation({
       jobId: job._id,
       clientId: job.clientId,
     })
+    await logReturnedWriteOff(ctx, job, writeOffReturnedCents)
     return null
   },
 })
@@ -139,27 +165,39 @@ export const changeStage = businessMutation({
     jobId: v.id('jobs'),
     stageId: v.id('stages'),
     cancelReason: v.optional(v.string()),
+    /** With a move into Cancelled: no more jobs of its series (D152). */
+    endSeries: v.optional(v.boolean()),
+    /** With the undo of such a move: the series goes on again. */
+    resumeSeries: v.optional(v.boolean()),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
     requireRole(ctx.member, 'manager')
     const job = await getOwned(ctx, 'jobs', args.jobId)
-    const stage = await getOwned(ctx, 'stages', args.stageId)
-    if (stage._id === job.stageId) return null
+    if (args.stageId === job.stageId) return null
+    const stage = await getOpenStage(ctx, args.stageId)
     await moveJobToStage(ctx, job, stage, args.cancelReason)
+    if (args.endSeries && stage.group === 'cancelled') {
+      await stopSeries(ctx, job)
+    } else if (args.resumeSeries) await resumeSeries(ctx, job)
     return null
   },
 })
 
 export const cancel = businessMutation({
-  args: { jobId: v.id('jobs'), reason: v.optional(v.string()) },
+  args: {
+    jobId: v.id('jobs'),
+    reason: v.optional(v.string()),
+    /** No more jobs of its series either (D152). */
+    endSeries: v.optional(v.boolean()),
+  },
   returns: v.null(),
   handler: async (ctx, args) => {
     requireRole(ctx.member, 'manager')
     const job = await getOwned(ctx, 'jobs', args.jobId)
     if (job.stageGroup === 'cancelled') return null
     const stages = await businessStages(ctx)
-    let stage = stages.find((item) => item.group === 'cancelled')
+    let stage = firstStageOf(stages, 'cancelled')
     if (!stage) {
       // Cancelled may be emptied in Settings; cancelling brings its stage back.
       const draft = stagesFor(ctx.business.jobFlow).find(
@@ -174,6 +212,7 @@ export const cancel = businessMutation({
       stage = (await ctx.db.get('stages', stageId))!
     }
     await moveJobToStage(ctx, job, stage, args.reason)
+    if (args.endSeries) await stopSeries(ctx, job)
     return null
   },
 })
@@ -191,13 +230,14 @@ export const setLines = businessMutation({
     const job = await getOwned(ctx, 'jobs', args.jobId)
     const lines = await checkLines(ctx, args.lines)
     refuseOverNewer(args.opened && { lines: args.opened }, job, { lines })
-    await patchJob(ctx, job._id, { lines })
+    const { writeOffReturnedCents } = await patchJob(ctx, job._id, { lines })
     await logActivity(ctx, {
       type: 'job.linesChanged',
       jobId: job._id,
       clientId: job.clientId,
       data: { from: String(job.lines.length), to: String(lines.length) },
     })
+    await logReturnedWriteOff(ctx, job, writeOffReturnedCents)
     return null
   },
 })
@@ -535,6 +575,16 @@ export const get = businessQuery({
   },
 })
 
+/** Whether cancelling this job leaves a series that goes on, so the question asks about it (D152). */
+export const repeats = businessQuery({
+  args: { jobId: v.id('jobs') },
+  returns: v.boolean(),
+  handler: async (ctx, { jobId }) => {
+    requireRole(ctx.member, 'manager')
+    return await seriesGoesOn(ctx, await getOwned(ctx, 'jobs', jobId))
+  },
+})
+
 /**
  * Turns repeating on for a job (Q6), or for the last of its series when it has
  * a next one already. It needs a date: an appointment or a due date.
@@ -568,17 +618,7 @@ export const stopRepeat = businessMutation({
   handler: async (ctx, args) => {
     requireRole(ctx.member, 'manager')
     const job = await getOwned(ctx, 'jobs', args.jobId)
-    const last = await requireLastInSeries(ctx, job)
-    if (!last.repeat || last.repeat.stoppedAt !== undefined) return null
-    await ctx.db.patch('jobs', last._id, {
-      repeat: { ...last.repeat, stoppedAt: Date.now() },
-      nextRepeatOn: undefined,
-    })
-    await logActivity(ctx, {
-      type: 'job.repeatStopped',
-      jobId: job._id,
-      clientId: job.clientId,
-    })
+    await stopSeries(ctx, job)
     return null
   },
 })

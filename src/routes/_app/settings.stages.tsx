@@ -3,7 +3,7 @@ import { createFileRoute } from '@tanstack/react-router'
 import { useMutation, useQuery } from 'convex/react'
 import type { FunctionReturnType } from 'convex/server'
 import { cn } from 'cn'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { api } from '../../../convex/_generated/api'
 import type { Id } from '../../../convex/_generated/dataModel'
 import { ConfirmAction } from '#/components/confirm-action'
@@ -35,6 +35,7 @@ import {
   canRegroupStage,
   canRemoveStage,
   groupedOrder,
+  isLeaving,
 } from '../../../shared/stages'
 import { hasRole } from '../../../shared/roles'
 import type { StageGroup } from '../../../shared/stages'
@@ -158,13 +159,17 @@ function StagesSettings() {
                     {inGroup.map((stage, index) => (
                       <li
                         key={stage._id}
-                        className="flex items-center gap-1 pr-2"
+                        className="flex flex-wrap items-center gap-1 pr-2"
                       >
                         <button
                           type="button"
-                          disabled={!owner}
+                          disabled={!owner || stage.moving !== undefined}
                           onClick={() => setPanel({ stage })}
-                          className="flex min-h-14 min-w-0 flex-1 items-center gap-3 pressable px-4 py-2 text-left"
+                          className={cn(
+                            'flex min-h-14 flex-1 flex-wrap items-center gap-x-3 gap-y-1 pressable px-4 py-2 text-left',
+                            // Wide enough to push the resume button under it on a phone.
+                            stage.moving ? 'min-w-60' : 'min-w-0',
+                          )}
                         >
                           <StageBadge name={stage.name} group={stage.group} />
                           {stage.jobCount > 0 && (
@@ -175,8 +180,21 @@ function StagesSettings() {
                               })}
                             </span>
                           )}
+                          {stage.moving && (
+                            <StageMoving
+                              moving={stage.moving}
+                              stages={stages}
+                            />
+                          )}
                         </button>
-                        {inGroup.length > 1 && (
+                        {stage.moving && owner && (
+                          <ResumeMove
+                            key={stage.moving.at}
+                            stageId={stage._id}
+                            at={stage.moving.at}
+                          />
+                        )}
+                        {inGroup.length > 1 && !stage.moving && (
                           <>
                             <Button
                               variant="ghost"
@@ -255,6 +273,55 @@ function StagesPreview({ stages, job }: { stages: Stage[]; job: string }) {
   )
 }
 
+/** What a stage whose jobs are still on their way says of itself (D156). */
+function StageMoving({
+  moving,
+  stages,
+}: {
+  moving: NonNullable<Stage['moving']>
+  stages: Stage[]
+}) {
+  const target = stages.find((stage) => stage._id === moving.toId)
+  return (
+    <span className="flex basis-full items-center gap-2 text-sm text-muted-foreground">
+      <Spinner data-icon="inline-start" className="shrink-0" />
+      {target
+        ? m.stages_moving_out({ stage: target.name })
+        : m.stages_moving_group()}
+    </span>
+  )
+}
+
+/** A page of jobs takes a second or so: after this long the move has stopped. */
+const MOVE_STOPPED_MS = 60_000
+
+/** Goes on with a move that stopped, once no page has come for a while. */
+function ResumeMove({ stageId, at }: { stageId: Id<'stages'>; at: number }) {
+  const { business } = useViewer()
+  const resume = useMutation(api.stages.resumeMove)
+  const [stopped, setStopped] = useState(false)
+  useEffect(() => {
+    const left = Math.max(0, at + MOVE_STOPPED_MS - Date.now())
+    const id = window.setTimeout(() => setStopped(true), left)
+    return () => window.clearTimeout(id)
+  }, [at])
+  if (!stopped) return null
+  return (
+    <Button
+      variant="outline"
+      className="max-sm:mb-3 max-sm:ml-4"
+      onClick={() =>
+        void runChange(() => resume({ businessId: business._id, stageId }))
+      }
+    >
+      {m.stages_moving_resume()}
+    </Button>
+  )
+}
+
+const savedOrMoving = (done: unknown) =>
+  done === false ? m.stages_moving_started() : m.saved()
+
 function StageForm({
   stage,
   group: initialGroup,
@@ -287,7 +354,9 @@ function StageForm({
   const removal = stage
     ? canRemoveStage(stages, stage._id, stage.jobCount)
     : null
-  const others = stages.filter((item) => item._id !== stage?._id)
+  const others = stages.filter(
+    (item) => item._id !== stage?._id && !isLeaving(item),
+  )
   const moveTarget = others.find((item) => item._id === moveTo)
 
   return (
@@ -296,15 +365,17 @@ function StageForm({
         className="flex flex-col gap-5"
         onSubmit={(event) => {
           event.preventDefault()
-          void run(() =>
-            stage
-              ? update({
-                  businessId: business._id,
-                  stageId: stage._id,
-                  name,
-                  group,
-                })
-              : add({ businessId: business._id, name, group }),
+          void run(
+            async () =>
+              stage
+                ? await update({
+                    businessId: business._id,
+                    stageId: stage._id,
+                    name,
+                    group,
+                  })
+                : await add({ businessId: business._id, name, group }),
+            savedOrMoving,
           )
         }}
       >
@@ -400,12 +471,14 @@ function StageForm({
                   }
                   busy={busy}
                   onConfirm={() =>
-                    void run(() =>
-                      remove({
-                        businessId: business._id,
-                        stageId: stage._id,
-                        moveJobsTo: moveTo ?? undefined,
-                      }),
+                    void run(
+                      () =>
+                        remove({
+                          businessId: business._id,
+                          stageId: stage._id,
+                          moveJobsTo: moveTo ?? undefined,
+                        }),
+                      savedOrMoving,
                     )
                   }
                 />

@@ -72,7 +72,7 @@ function FakeInput({
   icon?: React.ReactNode
 }) {
   return (
-    <div className="flex h-11 items-center gap-2 rounded-xl border border-input px-3 text-sm text-muted-foreground">
+    <div className="flex h-11 items-center gap-2 rounded-xl border border-input-soft px-3 text-sm text-muted-foreground">
       {icon}
       {children}
     </div>

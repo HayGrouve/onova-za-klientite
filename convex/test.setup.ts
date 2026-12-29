@@ -21,7 +21,8 @@ export const modules = import.meta.glob([
 ])
 
 /** `limits` makes a transaction that goes over them fail, as Convex does. */
-export function setupConvex(limits?: { documentsRead: number }) {
+/** `limits`: a few of a Convex function's limits, or `true` for all of them. */
+export function setupConvex(limits?: { documentsRead: number } | true) {
   const t = convexTest({ schema, modules, transactionLimits: limits })
   rateLimiterTest.register(t, 'rateLimiter')
   return t

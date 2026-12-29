@@ -15,6 +15,7 @@ export const ERROR_CODES = [
   'seed.notAllowed',
   'stage.hasJobs',
   'stage.lastInGroup',
+  'stage.moving',
   'field.typeChange',
   'field.value',
   'client.noClient',

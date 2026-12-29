@@ -231,6 +231,75 @@ describe('detectTargets', () => {
     },
   )
 
+  it("takes the values in Google's contact export, never their labels", () => {
+    const targets: Record<string, string> = {
+      'First Name': 'name',
+      'Last Name': 'lastName',
+      'E-mail 1 - Label': 'extra',
+      'E-mail 1 - Value': 'email',
+      'E-mail 2 - Label': 'extra',
+      'E-mail 2 - Value': 'extra',
+      'Phone 1 - Label': 'extra',
+      'Phone 1 - Value': 'phone',
+      'Phone 2 - Label': 'extra',
+      'Phone 2 - Value': 'phone',
+      'Phone 3 - Label': 'extra',
+      'Phone 3 - Value': 'phone',
+      'Address 1 - Label': 'extra',
+      'Address 1 - Formatted': 'address',
+      'Address 1 - Street': 'extra',
+    }
+    expect(detect(...Object.keys(targets))).toEqual(Object.values(targets))
+    expect(
+      detect(
+        'Имейл 1 - Етикет',
+        'Имейл 1 - Стойност',
+        'Телефон 1 - Тип',
+        'Телефон 1 - Стойност',
+        'Адрес 1 - Етикет',
+        'Адрес 1 - Форматиран',
+      ),
+    ).toEqual(['extra', 'email', 'extra', 'phone', 'extra', 'address'])
+    // Its older export says Type.
+    expect(detect('Name', 'E-mail 1 - Type', 'E-mail 1 - Value')).toEqual([
+      'name',
+      'extra',
+      'email',
+    ])
+    expect(detect('Phone 1 - Type', 'Phone 1 - Value')).toEqual([
+      'extra',
+      'phone',
+    ])
+  })
+
+  it('a contact from Google keeps its e-mail, and no label in the note', () => {
+    const headers = [
+      'First Name',
+      'E-mail 1 - Label',
+      'E-mail 1 - Value',
+      'Phone 1 - Label',
+      'Phone 1 - Value',
+    ]
+    const targets = detectTargets(headers).map((target, col) =>
+      firstChoice(headers[col], target, []),
+    ) as ColumnTarget[]
+    const [row] = mapRows(
+      {
+        headers,
+        rows: [
+          ['Мария', '* Work', 'maria@example.com', 'Mobile', '0888 123 456'],
+        ],
+      },
+      targets,
+    )
+    expect(row).toMatchObject({
+      name: 'Мария',
+      email: 'maria@example.com',
+      phones: ['+359888123456'],
+      note: '',
+    })
+  })
+
   it('knows a company by its longer names', () => {
     expect(detect('Наименование на фирмата', 'Контрагент')).toEqual([
       'company',

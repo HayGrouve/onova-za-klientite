@@ -8,7 +8,6 @@ import {
   businessMutation,
   businessQuery,
   getLiveClient,
-  getOwned,
   requireRole,
 } from './lib/auth'
 import { findClients as searchFor } from './lib/clientSearch'
@@ -17,6 +16,7 @@ import { fail } from './lib/errors'
 import { businessStages, createJob } from './lib/jobWrite'
 import { payJob } from './lib/ledger'
 import { setJobRepeat } from './lib/repeat'
+import { getOpenStage } from './lib/stageMove'
 import { calendarDate, cents, clockTime, optionalText } from './lib/validate'
 import { vPaymentMethod, vRepeatUnit } from './validators'
 
@@ -242,7 +242,7 @@ export const save = businessMutation({
       if (!doneStage) fail('notFound', { table: 'stages' })
       stageId = doneStage._id
     } else if (args.stageId) {
-      const stage = await getOwned(ctx, 'stages', args.stageId)
+      const stage = await getOpenStage(ctx, args.stageId)
       if (stage.group === 'cancelled') fail('invalid', { field: 'stageId' })
       stageId = stage._id
     }

@@ -2,7 +2,7 @@ import { useId } from 'react'
 import { Field, FieldLabel } from '#/components/ui/field'
 import { Input } from '#/components/ui/input'
 import { ToggleGroup, ToggleGroupItem } from '#/components/ui/toggle-group'
-import { useUnsaved } from '#/hooks/use-unsaved'
+import { usePageGuard } from '#/hooks/use-discard-guard'
 import { m } from '#/paraglide/messages.js'
 
 /** The usual reasons, one tap each; anything else is typed. */
@@ -17,6 +17,8 @@ const QUICK = [
  * Why the job is cancelled, asked with the cancel question (D121). It can stay
  * empty. A usual reason is a tap that fills the box, and a tap again empties
  * it. The job page shows the reason under the stage, and the history keeps it.
+ * While something is typed, leaving the page asks first (D153); a control that
+ * closes the question asks through `askThenLeave`.
  */
 export function CancelReasonField({
   value,
@@ -26,7 +28,7 @@ export function CancelReasonField({
   onChange: (value: string) => void
 }) {
   const id = useId()
-  useUnsaved(value.trim() !== '')
+  const { prompt } = usePageGuard(value.trim() !== '')
   const reasons: string[] = QUICK.map((reason) => reason())
   return (
     <Field className="gap-2">
@@ -60,6 +62,7 @@ export function CancelReasonField({
           </ToggleGroupItem>
         ))}
       </ToggleGroup>
+      {prompt}
     </Field>
   )
 }

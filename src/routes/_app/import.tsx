@@ -1,6 +1,6 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { useQuery } from 'convex/react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { api } from '../../../convex/_generated/api'
 import { BackLink, ImportDone } from '#/components/import/import-done'
 import { MappingStep } from '#/components/import/mapping-step'
@@ -9,6 +9,7 @@ import { PreviewStep } from '#/components/import/preview-step'
 import { SourceStep } from '#/components/import/source-step'
 import { PageTitle } from '#/components/page'
 import { Spinner } from '#/components/ui/spinner'
+import { usePageGuard } from '#/hooks/use-discard-guard'
 import { useUnsaved } from '#/hooks/use-unsaved'
 import { useViewer } from '#/hooks/use-viewer'
 import { lower } from '#/i18n/words'
@@ -28,12 +29,13 @@ export const Route = createFileRoute('/_app/import')({
 
 type Step =
   | { name: 'source' }
-  | { name: 'map'; table: Table }
+  | { name: 'map'; table: Table; chosen?: string[] }
   | {
       name: 'preview'
       rows: ImportRow[]
       columnFields: ColumnFields
       table?: Table
+      chosen?: string[]
     }
 
 // Setup step 8 lands here too.
@@ -45,12 +47,26 @@ function ImportPage() {
     target: 'client',
   })
   const [step, setStep] = useState<Step>({ name: 'source' })
-  // A chosen file and its columns would have to be picked again.
-  useUnsaved(step.name !== 'source')
+  const [running, setRunning] = useState(false)
   const from = Route.useSearch({ select: (search) => search.from })
   // The result is kept outside this page, so it shows even if the page was
   // rebuilt while the import ran.
   const outcome = useImportOutcome(business._id)
+  // A chosen file and its columns would have to be picked again, so leaving
+  // asks (D153). An import that runs goes on without this page, so the way
+  // out is free then; only the app's own reload would stop it.
+  const opened = step.name !== 'source' && outcome === null
+  useUnsaved(opened)
+  const guard = usePageGuard(opened && !running, {
+    title: m.import_discard_title(),
+    body: m.import_discard_body(),
+    discardLabel: m.import_discard(),
+    keepLabel: m.keep_editing(),
+  })
+  // Done with the file, before a link on the result clears the result.
+  useEffect(() => {
+    if (outcome) setStep({ name: 'source' })
+  }, [outcome])
 
   if (role === 'worker') {
     return (
@@ -111,13 +127,15 @@ function ImportPage() {
               )
               .map((field) => ({ id: field._id, name: field.name }))}
             canAddFields={role === 'owner'}
+            chosen={step.chosen}
             onBack={() => setStep({ name: 'source' })}
-            onDone={(rows, columnFields) =>
+            onDone={(rows, columnFields, chosen) =>
               setStep({
                 name: 'preview',
                 rows,
                 columnFields,
                 table: step.table,
+                chosen,
               })
             }
           />
@@ -128,15 +146,17 @@ function ImportPage() {
         <PreviewStep
           rows={step.rows}
           columnFields={step.columnFields}
+          onRunning={setRunning}
           onBack={() =>
             setStep(
               step.table
-                ? { name: 'map', table: step.table }
+                ? { name: 'map', table: step.table, chosen: step.chosen }
                 : { name: 'source' },
             )
           }
         />
       )}
+      {guard.prompt}
     </div>
   )
 }

@@ -382,6 +382,22 @@ describe('payments', () => {
 })
 
 describe('payment edge cases', () => {
+  it('takes no date in a year nobody means', async () => {
+    const { t, owner, businessId, jobIds } = await withJobs([30000])
+    for (const date of ['0026-10-20', '2206-10-20']) {
+      await expect(
+        owner.mutation(api.payments.addFromJob, {
+          businessId,
+          jobId: jobIds[0],
+          amountCents: 10000,
+          date,
+          method: 'cash',
+        }),
+      ).rejects.toMatchObject({ data: { code: 'invalid' } })
+    }
+    expect((await getDoc(t, 'jobs', jobIds[0])).paidCents).toBe(0)
+  })
+
   it('a split never pays a cancelled job', async () => {
     const { owner, businessId, clientId, jobIds } = await withJobs([10000])
     await owner.mutation(api.jobs.cancel, { businessId, jobId: jobIds[0] })

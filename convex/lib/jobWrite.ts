@@ -12,6 +12,7 @@ import { fail } from './errors'
 import { mergeExtra } from './extra'
 import { insertJob } from './ledger'
 import { jobSearchText } from './search'
+import { getOpenStage } from './stageMove'
 import { cents, optionalDate, optionalText, requiredText } from './validate'
 
 export const vCreateJobArgs = v.object({
@@ -132,7 +133,7 @@ export async function createJob(ctx: BusinessMutationCtx, args: CreateJobArgs) {
   await requireRoom(ctx, ctx.business._id, 'jobs')
   const client = await getLiveClient(ctx, args.clientId)
   const stage = args.stageId
-    ? await getOwned(ctx, 'stages', args.stageId)
+    ? await getOpenStage(ctx, args.stageId)
     : defaultStage(await businessStages(ctx))
   if (!stage) fail('notFound', { table: 'stages' })
 

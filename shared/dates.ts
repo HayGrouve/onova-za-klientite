@@ -80,8 +80,17 @@ export function roundedNow(ms: number): number {
   return Math.floor(ms / NOW_STEP_MS) * NOW_STEP_MS
 }
 
+/**
+ * The days a date in the app may be. A date field gives "0026-10-20" when the
+ * year is typed with two digits: a real day, but never the one meant. Wide
+ * enough for a field that keeps a birthday or the end of a long guarantee.
+ */
+export const FIRST_DATE = '1900-01-01'
+export const LAST_DATE = '2100-12-31'
+
 export function isValidDate(date: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return false
+  if (date < FIRST_DATE || date > LAST_DATE) return false
   const [y, m, d] = parts(date)
   return m >= 1 && m <= 12 && d >= 1 && d <= daysInMonth(y, m)
 }

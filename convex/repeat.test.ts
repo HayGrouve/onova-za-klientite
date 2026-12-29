@@ -37,6 +37,90 @@ async function weeklyJob() {
   return { t, ...b, clientId, jobId }
 }
 
+describe('cancelling a repeating job (D152)', () => {
+  const count = async (t: Awaited<ReturnType<typeof weeklyJob>>['t']) =>
+    (await t.run((ctx) => ctx.db.query('jobs').collect())).length
+
+  it('only this one: the series makes its next job as before', async () => {
+    const { t, owner, businessId, jobId } = await weeklyJob()
+    const args = { businessId, jobId }
+    expect(await owner.query(api.jobs.repeats, args)).toBe(true)
+    await owner.mutation(api.jobs.cancel, args)
+    expect(await owner.query(api.jobs.repeats, args)).toBe(true)
+    await t.mutation(internal.repeat.run, { today: '2026-10-07' })
+    expect(await count(t)).toBe(2)
+  })
+
+  it.each(['cancel', 'changeStage'] as const)(
+    'the whole series, through %s: no job after it',
+    async (way) => {
+      const { t, owner, businessId, jobId, stage } = await weeklyJob()
+      const args = { businessId, jobId, endSeries: true }
+      if (way === 'cancel') await owner.mutation(api.jobs.cancel, args)
+      else {
+        await owner.mutation(api.jobs.changeStage, {
+          ...args,
+          stageId: stage('cancelled'),
+        })
+      }
+      expect((await getDoc(t, 'jobs', jobId)).stageGroup).toBe('cancelled')
+      expect(await owner.query(api.jobs.repeats, { businessId, jobId })).toBe(
+        false,
+      )
+      await t.mutation(internal.repeat.run, { today: '2026-10-07' })
+      expect(await count(t)).toBe(1)
+    },
+  )
+
+  it('ends the series from a job that has its next one already, which stays', async () => {
+    const { t, owner, businessId, jobId } = await weeklyJob()
+    await t.mutation(internal.repeat.run, { today: '2026-10-07' })
+    await owner.mutation(api.jobs.cancel, {
+      businessId,
+      jobId,
+      endSeries: true,
+    })
+    await t.mutation(internal.repeat.run, { today: '2026-10-14' })
+    expect(await count(t)).toBe(2)
+    const nextId = (await getDoc(t, 'jobs', jobId)).repeat!.nextJobId!
+    expect((await getDoc(t, 'jobs', nextId)).stageGroup).toBe('new')
+  })
+
+  it('the undo brings the series back as it was', async () => {
+    const { t, owner, businessId, jobId, stage } = await weeklyJob()
+    const before = await getDoc(t, 'jobs', jobId)
+    await owner.mutation(api.jobs.cancel, {
+      businessId,
+      jobId,
+      endSeries: true,
+    })
+    await owner.mutation(api.jobs.changeStage, {
+      businessId,
+      jobId,
+      stageId: stage('new'),
+      resumeSeries: true,
+    })
+    const after = await getDoc(t, 'jobs', jobId)
+    expect(after.repeat).toEqual(before.repeat)
+    expect(after.nextRepeatOn).toBe(before.nextRepeatOn)
+    await t.mutation(internal.repeat.run, { today: '2026-10-07' })
+    expect(await count(t)).toBe(2)
+  })
+
+  it('a move that is not a cancel never ends it', async () => {
+    const { owner, businessId, jobId, stage } = await weeklyJob()
+    await owner.mutation(api.jobs.changeStage, {
+      businessId,
+      jobId,
+      stageId: stage('done'),
+      endSeries: true,
+    })
+    expect(await owner.query(api.jobs.repeats, { businessId, jobId })).toBe(
+      true,
+    )
+  })
+})
+
 describe('stopping a series that went on (D141)', () => {
   /** A weekly series of three jobs: 7, 14 and 21 October. */
   async function threeJobs() {

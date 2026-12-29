@@ -90,7 +90,9 @@ export function StageTrack({
             key={stop._id}
             className={cn(
               'absolute top-1/2 size-3 -translate-1/2 rounded-full border-2 transition-colors duration-300 motion-reduce:transition-none',
-              index < current ? 'border-ring bg-ring' : 'border-input bg-card',
+              index < current
+                ? 'border-ring bg-ring'
+                : 'border-input-soft bg-card',
             )}
             style={{ left: at(index) }}
           />

@@ -15,6 +15,7 @@ import { cn } from 'cn'
 import { memo, useMemo, useState } from 'react'
 import { api } from '../../../convex/_generated/api'
 import { CancelReasonField } from '#/components/job/cancel-reason'
+import { CancelSeriesField } from '#/components/job/cancel-series'
 import { ReloadNotice } from '#/components/offline/reload-notice'
 import { RuleReminderSheet } from '#/components/reminders/rule-reminder-sheet'
 import { ListExtras } from '#/components/list-extras'
@@ -40,7 +41,9 @@ import {
 } from '#/components/ui/dropdown-menu'
 import { Skeleton } from '#/components/ui/skeleton'
 import { useCardDrag } from '#/hooks/use-card-drag'
+import { askThenLeave } from '#/hooks/use-discard-guard'
 import { useMoveJob } from '#/hooks/use-move-job'
+import type { CancelAnswer } from '#/hooks/use-move-job'
 import { useNow } from '#/hooks/use-now'
 import { useQueryKeepPrevious } from '#/hooks/use-query-keep-previous'
 import { useStableCallback } from '#/hooks/use-stable-callback'
@@ -106,6 +109,7 @@ export function JobsBoard({
   } | null>(null)
   const [askOpen, setAskOpen] = useState(false)
   const [reason, setReason] = useState('')
+  const [endSeries, setEndSeries] = useState(false)
 
   const stagesByGroup = useMemo(() => {
     const byGroup: Record<StageGroup, Stage[]> = {
@@ -140,12 +144,12 @@ export function JobsBoard({
     }
     return undefined
   }
-  const moveNow = (card: Card, target: Target, cancelReason?: string) =>
-    void moveAndAnnounce(
+  const moveNow = (card: Card, target: Target, answer?: CancelAnswer) =>
+    moveAndAnnounce(
       card,
       target,
       board?.stages.find((stage) => stage._id === card.stageId),
-      { cancelReason },
+      answer,
     )
   // Steady for the memoized cards and columns; it reads the latest board.
   const moveTo = useStableCallback((pressed: Card, target: Target) => {
@@ -157,20 +161,25 @@ export function JobsBoard({
     if (plan === 'ask') {
       setAsking({ jobId: card._id, title: card.title, target })
       setReason('')
+      setEndSeries(false)
       setAskOpen(true)
       return
     }
-    moveNow(card, target)
+    void moveNow(card, target)
   })
   // The answer: the job may have moved while the question was open, so it
-  // is looked up again and only moved if it still needs to go there.
-  const confirmAsked = () => {
+  // is looked up again and only moved if it still needs to go there. When the
+  // move fails the question comes back, with what was typed.
+  const confirmAsked = async () => {
     setAskOpen(false)
     if (!asking) return
     const card = currentCard(asking.jobId)
-    if (card && planMove(card, asking.target) === 'ask') {
-      moveNow(card, asking.target, reason.trim() || undefined)
-    }
+    if (!card || planMove(card, asking.target) !== 'ask') return
+    const moved = await moveNow(card, asking.target, {
+      cancelReason: reason.trim() || undefined,
+      endSeries,
+    })
+    if (!moved) setAskOpen(true)
   }
   const { drag, floatRef, press, wasDragged } = useCardDrag<Card>(
     (card, key) => {
@@ -236,7 +245,15 @@ export function JobsBoard({
         </div>
       )}
       <RuleReminderSheet job={ruleOffer} onClose={closeRuleOffer} />
-      <AlertDialog open={askOpen} onOpenChange={setAskOpen}>
+      <AlertDialog
+        open={askOpen}
+        onOpenChange={(open, { reason: how }) => {
+          // Esc may be a slip while a reason is typed; the button is an answer.
+          if (!open && how === 'escape-key')
+            void askThenLeave(() => setAskOpen(false))
+          else setAskOpen(open)
+        }}
+      >
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
@@ -253,10 +270,20 @@ export function JobsBoard({
           {/* Focus lands in the reason box (D121), where Enter does nothing,
               so a second Enter after the menu can't move the job. */}
           <CancelReasonField value={reason} onChange={setReason} />
+          {asking && (
+            <CancelSeriesField
+              jobId={asking.jobId}
+              value={endSeries}
+              onChange={setEndSeries}
+            />
+          )}
           <AlertDialogFooter>
             {/* Before the move, as ConfirmAction puts its way back first. */}
             <AlertDialogCancel>{m.back()}</AlertDialogCancel>
-            <AlertDialogAction variant="destructive" onClick={confirmAsked}>
+            <AlertDialogAction
+              variant="destructive"
+              onClick={() => void confirmAsked()}
+            >
               {m.stage_cancel_confirm()}
             </AlertDialogAction>
           </AlertDialogFooter>

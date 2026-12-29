@@ -35,6 +35,7 @@ import { formatDayWithDate } from '#/i18n/dates'
 import { METHOD_LABEL } from '#/i18n/money'
 import { m } from '#/paraglide/messages.js'
 import { splitPayment } from '../../../shared/allocation'
+import { FIRST_DATE, LAST_DATE } from '../../../shared/dates'
 import {
   formatMoney,
   moneyInputText,
@@ -500,6 +501,8 @@ export function PaymentForm({
                     <input
                       type="date"
                       name="date"
+                      min={FIRST_DATE}
+                      max={LAST_DATE}
                       required
                       aria-label={m.pay_date()}
                       value={date}

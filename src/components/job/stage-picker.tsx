@@ -5,11 +5,14 @@ import type { Id } from '../../../convex/_generated/dataModel'
 import { ConfirmQuestion } from '#/components/confirm-action'
 import { Hint } from '#/components/hint'
 import { CancelReasonField } from '#/components/job/cancel-reason'
+import { CancelSeriesField } from '#/components/job/cancel-series'
 import { StageTrack } from '#/components/job/stage-track'
 import { Panel, PanelBody } from '#/components/panel'
 import { StageBadge } from '#/components/stage-badge'
 import { Button } from '#/components/ui/button'
 import { ToggleGroup, ToggleGroupItem } from '#/components/ui/toggle-group'
+import { askThenLeave } from '#/hooks/use-discard-guard'
+import type { CancelAnswer } from '#/hooks/use-move-job'
 import { m } from '#/paraglide/messages.js'
 import type { StageGroup } from '../../../shared/stages'
 
@@ -44,12 +47,14 @@ export function nextStage(stages: StageRef[], currentId: Id<'stages'>) {
  * step forward is the page's main action, "Next: <stage>" (`nextStage`).
  * Every other stage waits behind "Other stage", and a Cancelled-group stage
  * asks before it moves, since the rest of the money stops counting as owed;
- * the question also asks why, which can stay empty (D121).
+ * the question also asks why, which can stay empty (D121), and of a repeating
+ * job whether its series ends too (D152).
  * Read-only, it shows only where the job is: moving a job is for managers.
  */
 export function StagePicker({
   stages,
   currentId,
+  jobId,
   jobTitle,
   onMove,
   readOnly = false,
@@ -57,9 +62,13 @@ export function StagePicker({
 }: {
   stages: StageRef[]
   currentId: Id<'stages'>
+  jobId: Id<'jobs'>
   jobTitle: string
-  /** `cancelReason` comes with a move into a Cancelled-group stage. */
-  onMove: (stageId: Id<'stages'>, cancelReason?: string) => void
+  /**
+   * The answer comes with a move into a Cancelled-group stage. Resolves to
+   * whether the job moved: when it didn't, the question comes back with it.
+   */
+  onMove: (stageId: Id<'stages'>, answer?: CancelAnswer) => Promise<boolean>
   readOnly?: boolean
   /** More about the stage, under it (why the job was cancelled). */
   children?: React.ReactNode
@@ -73,6 +82,7 @@ export function StagePicker({
   } | null>(null)
   const asking = question?.from === currentId ? question.stage : null
   const [reason, setReason] = useState('')
+  const [endSeries, setEndSeries] = useState(false)
   // A cancelled job is off the track, which greys out: its stage says so.
   const offTrack = stages.find(
     (stage) => stage._id === currentId && stage.group === 'cancelled',
@@ -80,12 +90,28 @@ export function StagePicker({
 
   const pick = (stage: StageRef) => {
     if (stage.group === 'cancelled') {
+      // Another Cancelled stage picked meanwhile keeps the answer so far.
+      if (!asking) {
+        setReason('')
+        setEndSeries(false)
+      }
       setQuestion({ stage, from: currentId })
-      setReason('')
       return
     }
     setChoosing(false)
-    onMove(stage._id)
+    void onMove(stage._id)
+  }
+  const confirm = async () => {
+    if (!question) return
+    setQuestion(null)
+    setChoosing(false)
+    const moved = await onMove(question.stage._id, {
+      cancelReason: reason.trim() || undefined,
+      endSeries,
+    })
+    if (moved) return
+    setChoosing(true)
+    setQuestion(question)
   }
 
   const toggle = (
@@ -93,10 +119,12 @@ export function StagePicker({
       variant="ghost"
       className="h-11 text-primary lg:h-9"
       aria-expanded={choosing}
-      onClick={() => {
-        setChoosing(!choosing)
-        setQuestion(null)
-      }}
+      onClick={() =>
+        void askThenLeave(() => {
+          setChoosing(!choosing)
+          setQuestion(null)
+        })
+      }
     >
       {choosing ? m.stage_other_hide() : m.stage_other()}
       <CaretDownIcon
@@ -171,14 +199,15 @@ export function StagePicker({
             })}
             confirmLabel={m.stage_cancel_confirm()}
             cancelLabel={m.back()}
-            onConfirm={() => {
-              setQuestion(null)
-              setChoosing(false)
-              onMove(asking._id, reason.trim() || undefined)
-            }}
+            onConfirm={() => void confirm()}
             onCancel={() => setQuestion(null)}
           >
             <CancelReasonField value={reason} onChange={setReason} />
+            <CancelSeriesField
+              jobId={jobId}
+              value={endSeries}
+              onChange={setEndSeries}
+            />
           </ConfirmQuestion>
         )}
         {children}

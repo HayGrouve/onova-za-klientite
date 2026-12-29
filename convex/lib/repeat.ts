@@ -9,6 +9,7 @@ import {
 import { defaultStage } from '../../shared/stages'
 import { hasRoom } from './accountLimits'
 import { logActivity } from './activity'
+import { actingMember } from './actor'
 import type { BusinessMutationCtx } from './auth'
 import { fail } from './errors'
 import { insertJob } from './ledger'
@@ -95,6 +96,46 @@ export async function seriesState(ctx: QueryCtx, job: Doc<'jobs'>) {
   }
 }
 
+/** Whether the series a job is in goes on: a next job will still be made. */
+export async function seriesGoesOn(ctx: QueryCtx, job: Doc<'jobs'>) {
+  if (!job.repeat) return false
+  const last = await lastInSeries(ctx, job)
+  return last?.repeat !== undefined && last.repeat.stoppedAt === undefined
+}
+
+/**
+ * No more jobs are created for this series, whichever of its jobs it is
+ * stopped from (D141). The history says so on that job.
+ */
+export async function stopSeries(ctx: BusinessMutationCtx, job: Doc<'jobs'>) {
+  const last = await requireLastInSeries(ctx, job)
+  if (!last.repeat || last.repeat.stoppedAt !== undefined) return
+  await ctx.db.patch('jobs', last._id, {
+    repeat: { ...last.repeat, stoppedAt: Date.now() },
+    nextRepeatOn: undefined,
+  })
+  await logActivity(ctx, {
+    type: 'job.repeatStopped',
+    jobId: job._id,
+    clientId: job.clientId,
+  })
+}
+
+/** The undo of `stopSeries`: the series goes on as it was. */
+export async function resumeSeries(ctx: BusinessMutationCtx, job: Doc<'jobs'>) {
+  const last = await requireLastInSeries(ctx, job)
+  if (last.repeat?.stoppedAt === undefined) return
+  const { stoppedAt: _, ...repeat } = last.repeat
+  await ctx.db.patch('jobs', last._id, { repeat })
+  await refreshRepeat(ctx, last._id)
+  await logActivity(ctx, {
+    type: 'job.repeatSet',
+    jobId: job._id,
+    clientId: job.clientId,
+    data: { to: `${repeat.every} ${repeat.unit}` },
+  })
+}
+
 /** The job's date for repeating (Q6, D41): see `pickJobDate`. */
 export async function jobDate(ctx: MutationCtx, job: Doc<'jobs'>) {
   const appointments = await ctx.db
@@ -117,29 +158,6 @@ export async function refreshRepeat(ctx: MutationCtx, jobId: Id<'jobs'>) {
   if (job.nextRepeatOn !== when?.date) {
     await ctx.db.patch('jobs', job._id, { nextRepeatOn: when?.date })
   }
-}
-
-/**
- * Who a series' next job is created as: the job's creator, else the
- * business's owner when the creator has gone. Null when nobody is left.
- */
-async function seriesActor(ctx: MutationCtx, job: Doc<'jobs'>) {
-  const creator = await ctx.db.get('memberships', job.createdBy)
-  const creatorUser = creator ? await ctx.db.get('users', creator.userId) : null
-  // A deactivated creator can no longer act: treat them like a missing one.
-  if (creator && creator.deactivatedAt === undefined && creatorUser) {
-    return { member: creator, user: creatorUser }
-  }
-  const members = await ctx.db
-    .query('memberships')
-    .withIndex('by_business_user', (q) => q.eq('businessId', job.businessId))
-    .collect()
-  for (const member of members) {
-    if (member.role !== 'owner' || member.deactivatedAt !== undefined) continue
-    const user = await ctx.db.get('users', member.userId)
-    if (user) return { member, user }
-  }
-  return null
 }
 
 /**
@@ -201,7 +219,9 @@ export async function createNextInSeries(
     return null
   }
   const business = await ctx.db.get('businesses', job.businessId)
-  const actor = business ? await seriesActor(ctx, job) : null
+  const actor = business
+    ? await actingMember(ctx, job.businessId, job.createdBy)
+    : null
   if (!business || !actor) {
     // Nobody can create it: stop the run from trying again every day.
     if (job.nextRepeatOn !== undefined)

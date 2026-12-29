@@ -1,7 +1,12 @@
 import type { WithoutSystemFields } from 'convex/server'
 import type { Doc, Id } from '../_generated/dataModel'
 import type { MutationCtx } from '../_generated/server'
-import { creditForJob, jobOwedCents } from '../../shared/allocation'
+import {
+  creditForJob,
+  jobOwedCents,
+  jobPriceCents,
+  writeOffAfterPriceCents,
+} from '../../shared/allocation'
 import { sumCents } from '../../shared/money'
 import type { BusinessMutationCtx } from './auth'
 import { fail } from './errors'
@@ -74,6 +79,9 @@ export async function insertJob(ctx: MutationCtx, job: JobFields) {
 /**
  * Changes a job. Lines, typed price, write-off and stage group feed its money;
  * stage, assignees, due date and client feed the counts and assignments.
+ *
+ * A new price takes from the write-off what it no longer leaves unpaid (D150).
+ * Returns how much of it that was, for the history.
  */
 export async function patchJob(
   ctx: MutationCtx,
@@ -82,9 +90,28 @@ export async function patchJob(
 ) {
   const before = await ctx.db.get('jobs', jobId)
   if (!before) fail('notFound')
+  const next = { ...before, ...patch }
+  const priceCents = jobPriceCents(next.lines, next.typedPriceCents)
+  const { writeOff } = next
+  let returnedCents = 0
+  if (writeOff && priceCents !== before.priceCents) {
+    const amountCents = writeOffAfterPriceCents({
+      priceCents,
+      paidCents: before.paidCents,
+      writeOffCents: writeOff.amountCents,
+    })
+    returnedCents = writeOff.amountCents - amountCents
+    if (returnedCents > 0) {
+      patch = {
+        ...patch,
+        writeOff: amountCents > 0 ? { ...writeOff, amountCents } : undefined,
+      }
+    }
+  }
   await ctx.db.patch('jobs', jobId, patch)
   await recomputeJob(ctx, jobId)
   await indexChangedJob(ctx, before, (await ctx.db.get('jobs', jobId))!)
+  return { writeOffReturnedCents: returnedCents }
 }
 
 /**

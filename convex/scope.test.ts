@@ -52,6 +52,7 @@ const WORKER_READS: Record<string, string> = {
   'jobs:board': 'their jobs, no totals',
   'jobs:get': 'their jobs, without costs or credit',
   'jobs:list': 'their jobs',
+  'jobs:repeats': 'forbidden',
   'limits:room': 'forbidden',
   'money:headline': 'forbidden',
   'money:summary': 'forbidden',
@@ -63,6 +64,7 @@ const WORKER_READS: Record<string, string> = {
   'search:all': "their jobs, and those jobs' clients and items",
   'services:list': 'settings',
   'setup:current': 'settings',
+  'stages:moving': 'the names of stages, as in settings',
   'today:list': 'their jobs and appointments, no reminders',
   'users:viewer': 'themselves',
 }
